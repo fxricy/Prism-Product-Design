@@ -1,0 +1,3499 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>001-LiteLLM-Token 受管调用治理台 · 内部验证 demo</title>
+<style>
+:root{
+  --bg:#F1F3F6; --surface:#FFFFFF; --surface-2:#F7F9FB; --ink:#0E1620; --ink-2:#34424F;
+  --muted:#66727E; --line:#E1E6EC; --line-strong:#C9D2DC;
+  --accent:#2B4A78; --accent-2:#1E3557; --accent-soft:#E9EEF6;
+  --warn:#8F5306; --warn-soft:#FBF0DE; --danger:#A52D22; --danger-soft:#FBEAE7;
+  --info:#1B5A8A; --info-soft:#E7F1F8;
+  --risk:#8A4B12; --risk-soft:#FAEDDD;
+  --dlp:#6B3FA0; --dlp-soft:#F1ECF8;
+  --radius:9px; --radius-sm:7px;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+  --shadow:0 1px 2px rgba(14,22,32,.05),0 8px 24px rgba(14,22,32,.06);
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{
+  background:var(--bg); color:var(--ink); font-size:13px; line-height:1.55;
+  font-family:"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans CJK SC",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  -webkit-font-smoothing:antialiased;
+}
+button,input,select{font-family:inherit;font-size:inherit;color:inherit}
+button{cursor:pointer}
+a{color:inherit}
+.num{font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1}
+.mono{font-family:var(--mono)}
+
+/* ---------- 布局 ---------- */
+.app{display:flex;min-height:100vh}
+.sidebar{
+  width:242px;flex:0 0 242px;background:#111A26;color:#D9E1EA;
+  display:flex;flex-direction:column;position:sticky;top:0;height:100vh;z-index:30;
+}
+.brand{display:flex;gap:10px;align-items:center;padding:20px 18px 16px}
+.brand-mark{
+  width:32px;height:32px;border-radius:8px;background:linear-gradient(150deg,#3E6CA8,#1B2F4C);
+  display:grid;place-items:center;font-weight:700;color:#fff;font-size:15px;letter-spacing:.5px;
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.14);
+}
+.brand-name{font-size:14px;font-weight:600;letter-spacing:.02em;color:#F2F5F9}
+.brand-sub{font-size:11px;color:#8494A8;margin-top:1px}
+.demo-flag{
+  margin:2px 18px 14px;padding:6px 9px;border:1px dashed rgba(240,195,116,.55);border-radius:6px;
+  color:#F2C987;font-size:11.5px;letter-spacing:.03em;display:flex;align-items:center;gap:6px;
+}
+.demo-flag::before{content:"";width:5px;height:5px;border-radius:50%;background:#F2C987;flex:0 0 auto}
+.nav{padding:6px 10px 2px;display:flex;flex-direction:column;gap:1px;overflow:auto}
+.nav-item{
+  display:flex;align-items:center;gap:9px;padding:8px 10px;border-radius:7px;cursor:pointer;
+  color:#B4C1D1;font-size:12.5px;border:0;background:transparent;text-align:left;width:100%;position:relative;
+}
+.nav-item svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:1.6;flex:0 0 auto;opacity:.85}
+.nav-item .p-code{margin-left:auto;font-size:10.5px;color:#65788E;font-family:var(--mono);letter-spacing:.04em}
+.nav-item:hover{background:rgba(255,255,255,.055);color:#EAF0F7}
+.nav-item.active{background:#1C2C42;color:#FFFFFF;box-shadow:inset 2px 0 0 #5B8FD6}
+.nav-item.active .p-code{color:#8FB4E6}
+.nav-item.locked{color:#6C7A8B}
+.nav-item.locked:hover{background:rgba(255,255,255,.03);color:#8695A8}
+.nav-item .lock{margin-left:auto;font-size:10px;color:#7B8A9C;border:1px solid #35455A;border-radius:4px;padding:0 4px;line-height:15px}
+.nav-item .n-dot{width:5px;height:5px;border-radius:50%;background:#D9A45B;flex:0 0 auto;margin-left:2px}
+.nav-section{padding:13px 10px 4px;font-size:10.5px;letter-spacing:.12em;color:#5F7085;text-transform:uppercase}
+.sidebar-foot{margin-top:auto;padding:14px 18px 18px;border-top:1px solid rgba(255,255,255,.075);font-size:11px;color:#7B8C9F}
+.sidebar-foot a{color:#B4C1D1;text-decoration:none;border-bottom:1px dotted #48596E;cursor:pointer}
+.sidebar-foot .ver{margin-top:7px;color:#5E6F83;font-family:var(--mono);font-size:10.5px}
+
+.main{flex:1;min-width:0;display:flex;flex-direction:column}
+.topbar{
+  height:66px;flex:0 0 66px;background:rgba(255,255,255,.92);backdrop-filter:blur(6px);
+  border-bottom:1px solid var(--line);display:flex;align-items:center;gap:16px;padding:0 24px;
+  position:sticky;top:0;z-index:20;
+}
+.tb-left{min-width:0}
+.tb-left h1{font-size:16px;font-weight:600;margin:0;letter-spacing:.01em;white-space:nowrap}
+.page-sub{font-size:11.5px;color:var(--muted);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tb-right{margin-left:auto;display:flex;align-items:center;gap:10px;flex:0 0 auto}
+.badge-demo{
+  display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border-radius:6px;
+  background:var(--warn-soft);color:#7A4700;border:1px solid #EFD9B4;font-size:11.5px;font-weight:600;letter-spacing:.02em;
+}
+.badge-demo::before{content:"";width:6px;height:6px;border-radius:50%;background:#C6862A}
+.who{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--muted)}
+.who select{
+  height:30px;border:1px solid var(--line-strong);border-radius:7px;background:#fff;padding:0 8px;font-size:12px;color:var(--ink);
+}
+.page-host{padding:20px 24px 8px;flex:1}
+.page{max-width:1420px;margin:0 auto;display:flex;flex-direction:column;gap:16px;padding-bottom:24px}
+.footer{
+  max-width:1420px;margin:0 auto;width:100%;padding:14px 24px 26px;display:flex;gap:12px;flex-wrap:wrap;
+  align-items:center;font-size:11.5px;color:var(--muted);border-top:1px solid var(--line);margin-top:8px;
+}
+.footer .dot{width:3px;height:3px;border-radius:50%;background:var(--line-strong)}
+.footer a{color:var(--accent);text-decoration:none;cursor:pointer}
+.footer a:hover{text-decoration:underline}
+
+/* ---------- 通用组件 ---------- */
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:18px 20px}
+.card.tight{padding:14px 16px}
+.card-head{display:flex;align-items:flex-start;gap:12px;margin-bottom:14px}
+.card-head h2{font-size:13.5px;font-weight:600;margin:0;letter-spacing:.01em}
+.card-head .desc{font-size:11.5px;color:var(--muted);margin-top:2px}
+.card-head .right{margin-left:auto;display:flex;gap:8px;align-items:center;flex:0 0 auto}
+.section-title{font-size:12px;font-weight:600;color:var(--ink-2);letter-spacing:.06em;text-transform:uppercase}
+.grid-2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.grid-3{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+@media (max-width:1180px){.grid-2,.grid-3{grid-template-columns:1fr}.sidebar{width:196px;flex-basis:196px}.p4-layout{grid-template-columns:1fr !important}}
+@media (max-width:860px){
+  .sidebar{position:fixed;left:-236px}.topbar{padding:0 14px}.page-host{padding:14px}
+  .demo-panel{display:none}
+}
+
+.btn{
+  display:inline-flex;align-items:center;gap:6px;height:31px;padding:0 12px;border-radius:7px;
+  border:1px solid var(--line-strong);background:#fff;color:var(--ink-2);font-size:12px;white-space:nowrap;
+  transition:background .12s,border-color .12s,color .12s;
+}
+.btn:hover{background:var(--surface-2);border-color:#BFC9C4}
+.btn:focus-visible{outline:2px solid #79B8A8;outline-offset:1px}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.primary:hover{background:var(--accent-2);border-color:var(--accent-2)}
+.btn.danger{color:var(--danger);border-color:#E7C3BD}
+.btn.danger:hover{background:var(--danger-soft)}
+.btn.ghost{border-color:transparent;background:transparent;color:var(--ink-2)}
+.btn.ghost:hover{background:#EDF1EF}
+.btn.sm{height:26px;padding:0 9px;font-size:11.5px;border-radius:6px}
+.btn[disabled]{opacity:.45;cursor:not-allowed}
+.link{color:var(--accent);text-decoration:none;cursor:pointer;font-size:12px}
+.link:hover{text-decoration:underline}
+
+.seg{display:inline-flex;border:1px solid var(--line-strong);border-radius:7px;overflow:hidden;background:#fff}
+.seg button{
+  border:0;background:transparent;height:29px;padding:0 11px;font-size:12px;color:var(--muted);
+  border-right:1px solid var(--line);white-space:nowrap;
+}
+.seg button:last-child{border-right:0}
+.seg button.on{background:var(--accent-soft);color:var(--accent-2);font-weight:600}
+.seg button:hover:not(.on){background:var(--surface-2)}
+
+.field{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--muted)}
+.field select,.field input{
+  height:30px;border:1px solid var(--line-strong);border-radius:7px;background:#fff;padding:0 8px;font-size:12px;color:var(--ink);
+}
+.field input[type="text"]{width:190px}
+.field select:disabled{background:#F3F5F3;color:#8D9A96}
+
+.pill{display:inline-flex;align-items:center;gap:5px;height:21px;padding:0 8px;border-radius:999px;font-size:11px;font-weight:500;border:1px solid transparent;white-space:nowrap}
+.pill::before{content:"";width:5px;height:5px;border-radius:50%;background:currentColor;flex:0 0 auto}
+.pill.ok{background:#E9F4EE;color:#146B45;border-color:#CFE7DA}
+.pill.warn{background:var(--warn-soft);color:#8A5000;border-color:#F0DDBB}
+.pill.bad{background:var(--danger-soft);color:#A2271B;border-color:#F0CBC5}
+.pill.muted{background:#EFF2F0;color:#63736E;border-color:#E0E5E2}
+.pill.info{background:var(--info-soft);color:#1D5793;border-color:#D2E2F3}
+.pill.plain{background:transparent;border-color:var(--line-strong);color:var(--muted)}
+.pill.no-dot::before{display:none}
+.tag{display:inline-block;padding:0 5px;height:17px;line-height:17px;border-radius:4px;font-size:10.5px;background:#EFF2F0;color:#5D6D68;border:1px solid #E1E6E3}
+.tag.est{background:var(--info-soft);color:#1D5793;border-color:#D5E3F2}
+
+/* 表格 */
+.table-wrap{overflow:auto;border:1px solid var(--line);border-radius:8px;background:#fff}
+table.tb{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+table.tb th{
+  position:sticky;top:0;background:#F7F9F8;text-align:left;font-weight:600;font-size:11px;color:#63736E;
+  letter-spacing:.04em;padding:8px 12px;border-bottom:1px solid var(--line);white-space:nowrap;z-index:1;
+}
+table.tb td{padding:8px 12px;border-bottom:1px solid #EEF2EF;font-size:12.5px;vertical-align:middle;white-space:nowrap}
+table.tb tbody tr:last-child td{border-bottom:0}
+table.tb tbody tr:hover{background:#FAFCFB}
+table.tb .r{text-align:right}
+table.tb .c{text-align:center}
+table.tb .strong{font-weight:600}
+table.tb .dim{color:var(--muted)}
+table.tb tr.clickable{cursor:pointer}
+table.tb tr.clickable:hover td:first-child{box-shadow:inset 2px 0 0 var(--accent)}
+.tb-foot{display:flex;align-items:center;gap:12px;padding:10px 2px 0;font-size:11.5px;color:var(--muted);flex-wrap:wrap}
+.tb-foot .pager{margin-left:auto;display:flex;gap:6px;align-items:center}
+
+/* 指标卡 */
+.stats{display:grid;grid-template-columns:repeat(6,1fr);gap:12px}
+@media (max-width:1380px){.stats{grid-template-columns:repeat(3,1fr)}}
+@media (max-width:760px){.stats{grid-template-columns:repeat(2,1fr)}}
+.stat{
+  background:#fff;border:1px solid var(--line);border-radius:var(--radius);padding:14px 15px 13px;
+  position:relative;text-align:left;display:flex;flex-direction:column;gap:3px;transition:border-color .12s,box-shadow .12s;
+}
+button.stat{cursor:pointer}
+button.stat:hover{border-color:#BFCFC9;box-shadow:0 2px 10px rgba(16,26,23,.05)}
+.stat .k{font-size:11.5px;color:var(--muted);display:flex;align-items:center;gap:5px}
+.stat .v{font-size:23px;font-weight:600;letter-spacing:-.01em;line-height:1.25;font-variant-numeric:tabular-nums}
+.stat .v small{font-size:12px;font-weight:500;color:var(--muted);margin-left:3px}
+.stat .s{font-size:11px;color:#84938E}
+.stat .arrow{position:absolute;right:12px;top:13px;color:#B3C0BB;font-size:13px}
+.stat.accent .v{color:var(--accent-2)}
+.stat.warn .v{color:#8A5000}
+.stat.bad .v{color:var(--danger)}
+
+/* 横条 */
+.bars{display:flex;flex-direction:column;gap:11px}
+.bar-row{display:grid;grid-template-columns:96px 1fr auto;gap:10px;align-items:center;font-size:12px}
+.bar-row .lbl{color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bar-track{height:7px;border-radius:99px;background:#EDF1EF;position:relative;overflow:hidden}
+.bar-fill{position:absolute;left:0;top:0;bottom:0;border-radius:99px;background:linear-gradient(90deg,#4E7BB0,#2B4A78)}
+.bar-fill.warn{background:linear-gradient(90deg,#E0A345,#C07B12)}
+.bar-fill.bad{background:linear-gradient(90deg,#D9634F,#B02A1E)}
+.bar-row .val{font-variant-numeric:tabular-nums;color:var(--ink-2);font-size:11.5px;white-space:nowrap}
+.bar-row .val em{font-style:normal;color:var(--muted);margin-left:6px}
+.meter{position:relative;height:7px;border-radius:99px;background:#EDF1EF;overflow:hidden;min-width:90px}
+.meter .fill{position:absolute;left:0;top:0;bottom:0;border-radius:99px;background:var(--accent)}
+.meter .fill.warn{background:#C08A20}
+.meter .fill.bad{background:var(--danger)}
+.meter .threshold{position:absolute;top:-2px;bottom:-2px;width:1px;background:#8FA29B;opacity:.8}
+.meter-cell{display:flex;align-items:center;gap:8px}
+.meter-cell span{font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+
+/* 演示提示条 / 说明块 */
+.note{display:flex;gap:9px;padding:10px 12px;border-radius:8px;background:var(--surface-2);border:1px solid var(--line);font-size:11.5px;color:var(--ink-2);line-height:1.6}
+.note .ico{flex:0 0 auto;color:var(--accent);margin-top:1px}
+.note.warn{background:var(--warn-soft);border-color:#EFDDBE;color:#6E4300}
+.note.warn .ico{color:#A66A13}
+.note.info{background:var(--info-soft);border-color:#D8E5F4;color:#1B4F86}
+.note.info .ico{color:#2C6BA8}
+.note.danger{background:var(--danger-soft);border-color:#F0CEC8;color:#8E2118}
+.note.danger .ico{color:#AE2A1E}
+.banner-demo{
+  display:flex;align-items:center;gap:10px;padding:9px 13px;border-radius:8px;
+  background:linear-gradient(90deg,#FFF8EC,#FDFCF9);border:1px solid #ECDCC2;font-size:12px;color:#6E4A12;
+}
+.banner-demo b{font-weight:600;color:#7A4700}
+.banner-demo .link{margin-left:auto}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:7px 16px;font-size:12px}
+.kv dt{color:var(--muted)}
+.kv dd{margin:0;color:var(--ink);word-break:break-all}
+.mini-list{display:flex;flex-direction:column}
+.mini-row{display:grid;grid-template-columns:56px 1fr auto;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid #EEF2EF;font-size:12px}
+.mini-row:last-child{border-bottom:0}
+.mini-row .t{color:var(--muted);font-family:var(--mono);font-size:11px}
+.mini-row .m{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mini-row .m b{font-weight:500}
+
+/* 空 / 无权限 / 失败 */
+.state-card{
+  background:#fff;border:1px solid var(--line);border-radius:var(--radius);padding:52px 24px;text-align:center;
+  display:flex;flex-direction:column;align-items:center;gap:8px;
+}
+.state-card .ico-wrap{
+  width:46px;height:46px;border-radius:12px;display:grid;place-items:center;background:var(--surface-2);
+  border:1px solid var(--line);color:#7A8B86;margin-bottom:4px;
+}
+.state-card h3{margin:0;font-size:14px;font-weight:600}
+.state-card p{margin:0;font-size:12px;color:var(--muted);max-width:520px;line-height:1.7}
+.state-card .actions{margin-top:10px;display:flex;gap:8px}
+.state-card .meta{margin-top:6px;font-family:var(--mono);font-size:11px;color:#8A9994;background:var(--surface-2);border:1px solid var(--line);border-radius:6px;padding:5px 9px}
+.state-card.error .ico-wrap{background:var(--danger-soft);border-color:#F0CEC8;color:var(--danger)}
+.state-card.denied .ico-wrap{background:var(--warn-soft);border-color:#EFDDBE;color:#A66A13}
+
+/* 弹窗 / 抽屉 */
+.overlay{position:fixed;inset:0;background:rgba(12,22,19,.34);z-index:60;display:flex;align-items:flex-start;justify-content:center;padding:60px 16px;overflow:auto}
+.overlay.drawer-ov{justify-content:flex-end;align-items:stretch;padding:0}
+.modal{background:#fff;border-radius:12px;width:100%;max-width:600px;box-shadow:var(--shadow);border:1px solid #DCE3DF;overflow:hidden;display:flex;flex-direction:column;max-height:calc(100vh - 96px)}
+.modal-head{padding:16px 20px 12px;border-bottom:1px solid var(--line);display:flex;align-items:flex-start;gap:12px}
+.modal-head h3{margin:0;font-size:14px;font-weight:600}
+.modal-head .desc{font-size:11.5px;color:var(--muted);margin-top:2px}
+.modal-head .x{margin-left:auto;border:0;background:transparent;color:#8A9994;font-size:18px;line-height:1;padding:2px 4px;border-radius:4px}
+.modal-head .x:hover{background:#F0F3F1;color:var(--ink)}
+.modal-body{padding:18px 20px;overflow:auto}
+.modal-foot{padding:12px 20px;border-top:1px solid var(--line);display:flex;gap:8px;justify-content:flex-end;background:var(--surface-2)}
+.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px 14px}
+.form-grid .full{grid-column:1/-1}
+.form-item{display:flex;flex-direction:column;gap:5px}
+.form-item label{font-size:11.5px;color:var(--ink-2);font-weight:500}
+.form-item label .req{color:var(--danger);margin-left:2px}
+.form-item input,.form-item select,.form-item textarea{
+  height:32px;border:1px solid var(--line-strong);border-radius:7px;padding:0 9px;font-size:12.5px;background:#fff;width:100%;
+}
+.form-item textarea{height:auto;padding:8px 9px;resize:vertical}
+.form-item .hint{font-size:11px;color:var(--muted)}
+.checks{display:flex;flex-wrap:wrap;gap:8px}
+.check{
+  display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line-strong);border-radius:7px;
+  padding:5px 9px;font-size:12px;cursor:pointer;background:#fff;user-select:none;
+}
+.check input{accent-color:var(--accent);margin:0}
+.check.on{border-color:#8CC2B2;background:var(--accent-soft);color:var(--accent-2)}
+.drawer{
+  width:520px;max-width:96vw;background:#fff;height:100%;box-shadow:-8px 0 32px rgba(12,22,19,.14);
+  display:flex;flex-direction:column;border-left:1px solid #DCE3DF;
+}
+.drawer .modal-body{flex:1}
+.drawer-sec{border-top:1px solid var(--line);padding-top:14px;margin-top:14px}
+.drawer-sec:first-child{border-top:0;padding-top:0;margin-top:0}
+.drawer-sec h4{margin:0 0 9px;font-size:11.5px;letter-spacing:.05em;text-transform:uppercase;color:#6C7B76}
+.code-box{
+  background:#0F1B18;color:#D8E5E0;border-radius:8px;padding:12px 14px;font-family:var(--mono);font-size:11.5px;
+  line-height:1.7;white-space:pre-wrap;word-break:break-all;overflow:auto;
+}
+.code-box .k{color:#8FD3BE}
+.code-box .s{color:#F0C987}
+.code-inline{font-family:var(--mono);font-size:11.5px;background:#F1F4F2;border:1px solid var(--line);border-radius:5px;padding:1px 5px}
+.key-reveal{
+  display:flex;align-items:center;gap:10px;background:#0F1B18;color:#EAF3F0;border-radius:8px;padding:11px 13px;
+  font-family:var(--mono);font-size:12px;word-break:break-all;
+}
+.key-reveal button{margin-left:auto;flex:0 0 auto}
+
+/* 提示条 */
+.toast-root{position:fixed;top:78px;right:22px;z-index:90;display:flex;flex-direction:column;gap:8px;max-width:400px}
+.toast{
+  background:#12211D;color:#E9F1EE;border-radius:8px;padding:10px 13px;font-size:12px;line-height:1.6;
+  box-shadow:0 10px 28px rgba(12,22,19,.22);display:flex;gap:8px;align-items:flex-start;
+  animation:toastIn .16s ease-out;
+}
+.toast .t-ico{color:#79C7AE;flex:0 0 auto;margin-top:1px}
+.toast.warn .t-ico{color:#F0C987}
+.toast.bad .t-ico{color:#F19A8C}
+@keyframes toastIn{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+
+/* 演示控制 */
+.demo-panel{
+  position:fixed;right:18px;bottom:16px;z-index:70;width:286px;background:#fff;border:1px solid var(--line-strong);
+  border-radius:10px;box-shadow:0 10px 30px rgba(12,22,19,.12);font-size:11.5px;overflow:hidden;
+}
+.demo-panel .hd{display:flex;align-items:center;gap:7px;padding:8px 11px;background:#F4F7F5;border-bottom:1px solid var(--line);cursor:pointer}
+.demo-panel .hd .t{font-weight:600;color:var(--ink-2);font-size:11.5px}
+.demo-panel .hd .sub{color:#6C7B76;font-size:10.5px;margin-left:auto;font-family:var(--mono)}
+.demo-panel .hd::after{content:"▾";color:#8A9994;font-size:9px;margin-left:6px}
+.demo-panel.collapsed .hd::after{content:"▴"}
+.demo-panel .bd{padding:10px 11px 11px;display:flex;flex-direction:column;gap:8px}
+.demo-panel.collapsed .bd{display:none}
+.state-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.state-btn{
+  height:27px;border:1px solid var(--line-strong);border-radius:6px;background:#fff;font-size:11.5px;color:var(--ink-2);
+}
+.state-btn:hover{background:var(--surface-2)}
+.state-btn.on{background:var(--accent-soft);border-color:#8CC2B2;color:var(--accent-2);font-weight:600}
+.demo-panel .foot{font-size:10.5px;color:#8A9994;line-height:1.55;border-top:1px dashed var(--line);padding-top:7px}
+
+/* 流程导引 */
+.guide-flow{border:1px solid var(--line);border-radius:9px;margin-bottom:12px;overflow:hidden}
+.guide-flow .gf-head{padding:10px 13px;background:var(--surface-2);border-bottom:1px solid var(--line);display:flex;gap:8px;align-items:center}
+.guide-flow .gf-head b{font-size:12.5px}
+.guide-flow .gf-head span{font-size:11px;color:var(--muted);margin-left:auto}
+.step{
+  display:grid;grid-template-columns:24px 1fr;gap:9px;padding:10px 13px;border-bottom:1px solid #EEF2EF;cursor:pointer;align-items:flex-start;
+}
+.step:last-child{border-bottom:0}
+.step:hover{background:#FAFCFB}
+.step .n{
+  width:20px;height:20px;border-radius:50%;background:#EDF2EF;color:#5E716B;font-size:10.5px;display:grid;place-items:center;
+  font-family:var(--mono);margin-top:1px;
+}
+.step:hover .n{background:var(--accent);color:#fff}
+.step .st{font-size:12px;color:var(--ink);line-height:1.5}
+.step .st em{font-style:normal;color:var(--muted);font-size:11px;display:block;margin-top:2px}
+.step .pg{font-family:var(--mono);color:var(--accent);font-size:10.5px;margin-left:2px}
+
+/* 说明页 */
+.doc-sec{display:flex;flex-direction:column;gap:10px}
+.doc-sec h3{margin:0;font-size:13px;font-weight:600;display:flex;align-items:center;gap:8px}
+.doc-sec p{margin:0;font-size:12.5px;color:var(--ink-2);line-height:1.85}
+.doc-sec ul{margin:0;padding-left:18px;font-size:12.5px;color:var(--ink-2);line-height:1.9}
+.doc-sec li b{font-weight:600;color:var(--ink)}
+.quote{
+  border-left:3px solid var(--accent);background:var(--accent-soft);border-radius:0 8px 8px 0;padding:11px 14px;
+  font-size:12.5px;color:#174E42;line-height:1.8;
+}
+.rule-table{width:100%;border-collapse:collapse;font-size:12px}
+.rule-table th{text-align:left;font-size:11px;color:var(--muted);font-weight:600;padding:7px 10px;background:#F7F9F8;border-bottom:1px solid var(--line)}
+.rule-table td{padding:7px 10px;border-bottom:1px solid #EEF2EF;color:var(--ink-2);vertical-align:top}
+.rule-table tr:last-child td{border-bottom:0}
+
+/* ---------- 内容防泄漏（DLP）组件 ---------- */
+.strip{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--line);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden}
+.strip .si{background:#fff;padding:13px 16px;display:flex;flex-direction:column;gap:2px}
+.strip .si .k{font-size:11px;color:var(--muted);letter-spacing:.02em}
+.strip .si .v{font-size:20px;font-weight:600;letter-spacing:-.01em;font-variant-numeric:tabular-nums}
+.strip .si .v small{font-size:11.5px;font-weight:400;color:var(--muted);margin-left:3px}
+.strip .si .f{font-size:10.5px;color:#8A96A2}
+.strip .si .f a{cursor:pointer;color:var(--accent);text-decoration:none}
+.strip .si.risk{background:linear-gradient(180deg,#FFF9F1,#fff)}
+.strip .si.dlp{background:linear-gradient(180deg,#FAF7FD,#fff)}
+@media (max-width:1080px){.strip{grid-template-columns:repeat(2,1fr)}}
+
+.dlp-mask{
+  font-family:var(--mono);font-size:11.5px;line-height:1.9;color:#2A3543;background:#F6F8FA;
+  border:1px solid var(--line);border-radius:7px;padding:10px 12px;white-space:pre-wrap;word-break:break-all;
+}
+.dlp-mask mark{background:#F7DCD7;color:#8C2317;border-radius:3px;padding:0 2px;font-weight:600}
+.dlp-mask mark.warn{background:#FBEBCF;color:#7C4A05}
+.dlp-hl{background:#FBEAE7;color:#8C2317;border-radius:3px;padding:0 3px;font-family:var(--mono);font-size:11.5px}
+
+.lvl{display:inline-flex;align-items:center;height:19px;padding:0 7px;border-radius:4px;font-size:10.5px;font-weight:600;border:1px solid transparent;white-space:nowrap}
+.lvl.high{background:var(--danger-soft);color:#93251A;border-color:#EFC7C0}
+.lvl.mid{background:var(--warn-soft);color:#7C4A05;border-color:#EFDCBB}
+.lvl.low{background:#EEF2F6;color:#55636F;border-color:#DEE5EC}
+
+.dir{display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--ink-2)}
+.dir b{font-weight:600}
+.dir.in b{color:#1B5A8A}
+.dir.out b{color:#6B3FA0}
+
+.kv{display:grid;grid-template-columns:108px 1fr;gap:0;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.kv .kv-k,.kv .kv-v{padding:8px 12px;border-bottom:1px solid #EEF2F5;font-size:12.5px}
+.kv .kv-k{background:#F7F9FB;color:var(--muted);font-size:11.5px}
+.kv .kv-v{color:var(--ink-2);word-break:break-all}
+.kv > :nth-last-child(-n+2){border-bottom:0}
+
+.wordset{border:1px solid var(--line);border-radius:8px;padding:13px 14px;display:flex;flex-direction:column;gap:9px;background:#fff}
+.wordset .ws-head{display:flex;align-items:flex-start;gap:8px}
+.wordset .ws-name{font-size:12.5px;font-weight:600}
+.wordset .ws-sub{font-size:10.5px;color:var(--muted);margin-top:1px}
+.chip-row{display:flex;flex-wrap:wrap;gap:6px}
+.chip{
+  display:inline-flex;align-items:center;gap:5px;height:23px;padding:0 8px;border-radius:5px;
+  background:#F3F6F9;border:1px solid #E3E9EF;font-size:11.5px;color:#3A4756;
+}
+.chip .x-mini{cursor:pointer;color:#9AA6B2;font-size:12px;line-height:1}
+.chip .x-mini:hover{color:var(--danger)}
+.chip.add{cursor:pointer;border-style:dashed;color:var(--accent);background:#fff}
+
+.try-pane{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media (max-width:1080px){.try-pane{grid-template-columns:1fr}}
+.try-pane textarea{
+  width:100%;min-height:118px;border:1px solid var(--line-strong);border-radius:8px;padding:10px 12px;
+  font-family:inherit;font-size:12.5px;line-height:1.7;resize:vertical;color:var(--ink);
+}
+.try-out{border:1px solid var(--line);border-radius:8px;background:var(--surface-2);padding:11px 13px;min-height:118px}
+.try-hit{display:flex;align-items:flex-start;gap:8px;padding:6px 0;border-bottom:1px dashed var(--line);font-size:12px}
+.try-hit:last-child{border-bottom:0}
+.try-hit .r-name{font-weight:600}
+.try-hit .r-meta{color:var(--muted);font-size:11px}
+
+.chain{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:11.5px;color:var(--muted)}
+.chain .node{background:#F3F6F9;border:1px solid #E3E9EF;border-radius:5px;padding:2px 7px;color:var(--ink-2);font-family:var(--mono);font-size:11px}
+.chain .ar{color:#9AA6B2}
+
+.banner-risk{
+  display:flex;gap:10px;align-items:flex-start;border:1px solid #EFDCC4;background:#FDF7EE;
+  border-radius:var(--radius);padding:11px 14px;font-size:12px;color:#6E4A16;line-height:1.75;
+}
+.banner-risk b{color:#5A3A0C}
+.opt-line{display:flex;gap:0;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.opt-line label{flex:1;padding:10px 12px;border-right:1px solid var(--line);cursor:pointer;display:flex;gap:8px;align-items:flex-start;font-size:12px;line-height:1.6}
+.opt-line label:last-child{border-right:0}
+.opt-line label:has(input:checked){background:var(--accent-soft);box-shadow:inset 0 0 0 1px var(--accent)}
+.opt-line label b{display:block;font-size:12.5px}
+.opt-line label span{color:var(--muted);font-size:11px}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark">T</div>
+      <div>
+        <div class="brand-name">受管调用治理台</div>
+        <div class="brand-sub">LiteLLM 内核 · 自研治理层</div>
+      </div>
+    </div>
+    <div class="demo-flag">内部验证 demo</div>
+    <nav class="nav" id="nav"></nav>
+    <div class="sidebar-foot">
+      <a data-action="nav" data-page="P8">口径与边界说明 →</a>
+      <div class="ver">原型 v0.2 · 2026-12-23</div>
+    </div>
+  </aside>
+  <div class="main">
+    <header class="topbar">
+      <div class="tb-left">
+        <h1 id="page-title">概览 Dashboard</h1>
+        <div class="page-sub" id="page-sub"></div>
+      </div>
+      <div class="tb-right">
+        <span class="badge-demo">内部验证 demo · 测试数据</span>
+        <div class="who">
+          <label for="role">身份</label>
+          <select id="role">
+            <option value="admin">管理员 · 李衡</option>
+            <option value="dept">部门负责人 · 张岚</option>
+            <option value="finance">财务 · 周敏</option>
+          </select>
+        </div>
+        <button class="btn btn-ghost" data-action="open-guide">演示导引</button>
+      </div>
+    </header>
+    <main class="page-host" id="page-host"></main>
+    <footer class="footer" id="footer"></footer>
+  </div>
+</div>
+
+<div id="modal-root"></div>
+<div id="drawer-root"></div>
+<div class="toast-root" id="toast-root"></div>
+
+<div class="demo-panel collapsed" id="demo-panel">
+  <div class="hd" data-action="toggle-demo-panel">
+    <span class="t">原型演示控制</span>
+    <span class="sub" id="demo-state-label">正常数据</span>
+  </div>
+  <div class="bd">
+    <div class="state-grid" id="state-grid">
+      <button class="state-btn on" data-action="set-view" data-view="normal">正常数据</button>
+      <button class="state-btn" data-action="set-view" data-view="empty">空状态</button>
+      <button class="state-btn" data-action="set-view" data-view="denied">无权限</button>
+      <button class="state-btn" data-action="set-view" data-view="error">加载失败</button>
+    </div>
+    <div class="foot" id="demo-panel-tip">当前：正常数据。切换状态可在任意页面查看空 / 无权限 / 失败三态设计。</div>
+  </div>
+</div>
+<script>
+(function(){
+'use strict';
+
+/* ============================================================
+   001-LiteLLM-Token · 受管调用治理台（内部验证 demo）
+   单文件原型：P1–P8 八个页面 + 三条主链路 + 空/无权限/失败三态
+   ============================================================ */
+
+/* ---------------- 工具 ---------------- */
+const $ = (sel, root) => (root || document).querySelector(sel);
+const pad = n => String(n).padStart(2, '0');
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const num = n => (n || 0).toLocaleString('en-US');
+const money = s => '¥' + (s / 10000).toLocaleString('en-US', {minimumFractionDigits: 4, maximumFractionDigits: 4});
+const ratio = (a, b) => (b > 0 ? (a / b) * 100 : 0);
+const TODAY_KEY = '2026-12-23';
+
+const dateStr = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const timeStr = d => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+const dtStr = d => `${dateStr(d)} ${timeStr(d)}`;
+
+/* ---------------- 图标 ---------------- */
+const ICONS = {
+  gauge: '<path d="M12 13l4-4"/><path d="M3.6 18a9 9 0 1 1 16.8 0"/>',
+  box: '<path d="M4 7l8-4 8 4v10l-8 4-8-4z"/><path d="M4 7l8 4 8-4M12 21V11"/>',
+  key: '<circle cx="8" cy="15" r="4"/><path d="M11 12l8-8M16 5l3 3M14 7l2 2"/>',
+  users: '<circle cx="9" cy="9" r="3"/><path d="M3 20a6 6 0 0 1 12 0"/><path d="M16 6a3 3 0 0 1 0 6M18.5 20a6 6 0 0 0-3-5.2"/>',
+  wallet: '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M16 14h2"/>',
+  list: '<path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>',
+  chart: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5h.01"/>',
+  arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+  alert: '<path d="M12 8v5M12 16.5h.01"/><path d="M10.3 3.9 2.5 18a1.8 1.8 0 0 0 1.6 2.7h15.8A1.8 1.8 0 0 0 21.5 18L13.7 3.9a2 2 0 0 0-3.4 0Z"/>',
+  check: '<path d="M4 12.5l5 5L20 6.5"/>',
+  retry: '<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 5v6h-6"/>',
+  lock: '<rect x="4.5" y="10.5" width="15" height="10" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/>',
+  copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>',
+  download: '<path d="M12 3v12M7.5 10.5 12 15l4.5-4.5"/><path d="M4 19h16"/>',
+  search: '<circle cx="11" cy="11" r="6"/><path d="M16 16l4 4"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  x: '<path d="M6 6l12 12M18 6L6 18"/>',
+  shield: '<path d="M12 3l7 3v6c0 4.2-2.9 7.6-7 9-4.1-1.4-7-4.8-7-9V6z"/><path d="M9 12l2 2 4-4.5"/>',
+  file: '<path d="M14 3H7a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V7z"/><path d="M14 3v4h4"/>',
+  ban: '<circle cx="12" cy="12" r="9"/><path d="M6 18 18 6"/>',
+};
+const icon = (name, size) => `<svg viewBox="0 0 24 24" width="${size || 15}" height="${size || 15}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ''}</svg>`;
+
+/* ---------------- 页面与权限 ---------------- */
+const PAGES = [
+  {id:'P1', name:'概览 Dashboard', sub:'受管调用量与受管成本总览 · 口径固定为「受管调用量 / 受管成本」', icon:'gauge', group:'总览'},
+  {id:'P2', name:'模型与价目表', sub:'对外模型别名、上游映射与人民币价目表（版本化，历史账目按调用时点单价保留）', icon:'box', group:'接入与组织'},
+  {id:'P3', name:'虚拟密钥', sub:'签发、吊销与使用情况 · 完整密钥仅在创建时展示一次', icon:'key', group:'接入与组织'},
+  {id:'P4', name:'组织与成员', sub:'3 个部门 / 10 名成员 · 归因以调用时点的绑定关系为准', icon:'users', group:'接入与组织'},
+  {id:'P5', name:'预算与限额', sub:'成员 / 部门 / 全局三级预算 · 达阈值提醒，超限返回 429', icon:'wallet', group:'管控'},
+  {id:'P9', name:'内容防泄漏策略', sub:'中文敏感内容规则、关键词词表与检测试跑 · 动作：放行 / 告警 / 打码 / 拒绝', icon:'shield', group:'内容防泄漏'},
+  {id:'P10', name:'命中事件', sub:'每一次命中都留事件 ID、打码片段与调用编号 · 可回链到调用明细', icon:'alert', group:'内容防泄漏'},
+  {id:'P11', name:'名单与误报治理', sub:'白名单免检、黑名单直接阻断 · 每条名单可追溯到来源事件与加入原因', icon:'ban', group:'内容防泄漏'},
+  {id:'P6', name:'调用明细', sub:'每一笔调用的 token、成本、状态与请求 ID（含内容检测结果）', icon:'list', group:'账本'},
+  {id:'P7', name:'归因报表', sub:'按部门 / 成员 / 模型汇总，与明细逐笔对得上', icon:'chart', group:'账本'},
+  {id:'P8', name:'口径与边界说明', sub:'本期范围、指标口径、计量方式、DLP 边界与 demo 限制（静态说明页）', icon:'info', group:'说明'},
+];
+const PAGE_GROUPS = ['总览','接入与组织','管控','内容防泄漏','账本','说明'];
+const ROLES = {
+  admin:   {label:'管理员 · 李衡', pages:['P1','P2','P3','P4','P5','P6','P7','P8','P9','P10','P11'], dept:null},
+  dept:    {label:'部门负责人 · 张岚', pages:['P1','P5','P6','P7','P8','P10'], dept:'研发部'},
+  finance: {label:'财务 · 周敏', pages:['P1','P6','P7','P8'], dept:null},
+};
+
+/* ---------------- 基础数据 ---------------- */
+const models = [
+  {id:'gpt-4o-mini', alias:'gpt-4o-mini', vendor:'海外 A 厂', upstream:'gpt-4o-mini-2024-07-18', proto:'Chat Completions',
+   enabled:true, price:{in:0.0011, out:0.0044, cache:0.0006}, priceVersion:'v2026-12-01'},
+  {id:'qwen-plus', alias:'qwen-plus', vendor:'国内 甲厂', upstream:'qwen-plus-2025-09', proto:'Chat Completions',
+   enabled:true, price:{in:0.0008, out:0.0020, cache:0.0004}, priceVersion:'v2026-12-01'},
+  {id:'deepseek-chat', alias:'deepseek-chat', vendor:'国内 乙厂', upstream:'deepseek-chat-v3', proto:'Chat Completions',
+   enabled:true, price:{in:0.0020, out:0.0080, cache:0.0005}, priceVersion:'v2026-12-01'},
+  {id:'qwen-max', alias:'qwen-max', vendor:'国内 甲厂', upstream:'qwen-max-2025-08', proto:'Chat Completions',
+   enabled:false, price:null, priceVersion:null},
+];
+let priceVersions = [
+  {v:'v2026-12-01', at:'2026-12-01 09:30', source:'厂商公开报价（2026-11-28 抓取）+ 汇率折算', by:'李衡', count:3, note:'当前生效版本'},
+  {v:'v2026-11-15', at:'2026-11-15 10:05', source:'厂商公开报价（2026-11-12）', by:'李衡', count:2, note:'已被 v2026-12-01 取代；历史账目按快照单价保留'},
+];
+
+const departments = ['研发部', '市场部', '财务部'];
+const members = [
+  {id:'m01', name:'张岚', dept:'研发部', role:'部门负责人'},
+  {id:'m02', name:'陈拓', dept:'研发部', role:'成员'},
+  {id:'m03', name:'李悦', dept:'研发部', role:'成员'},
+  {id:'m04', name:'王恪', dept:'研发部', role:'成员'},
+  {id:'m05', name:'何韬', dept:'市场部', role:'部门负责人'},
+  {id:'m06', name:'孙铭', dept:'市场部', role:'成员'},
+  {id:'m07', name:'郑好', dept:'市场部', role:'成员'},
+  {id:'m08', name:'周敏', dept:'财务部', role:'财务'},
+  {id:'m09', name:'高远', dept:'财务部', role:'成员'},
+  {id:'m10', name:'徐冉', dept:'财务部', role:'成员'},
+];
+const keys = [
+  {id:'k01', alias:'dev-zhanglan',  memberId:'m01', models:['gpt-4o-mini','qwen-plus'], status:'active',  created:'2026-12-02', expires:'2027-03-02'},
+  {id:'k02', alias:'dev-chentuo',   memberId:'m02', models:['gpt-4o-mini','deepseek-chat'], status:'active', created:'2026-12-02', expires:'2027-03-02'},
+  {id:'k03', alias:'dev-liyue',     memberId:'m03', models:['qwen-plus','deepseek-chat'], status:'active', created:'2026-12-03', expires:'2027-03-03'},
+  {id:'k04', alias:'dev-wangke',    memberId:'m04', models:['gpt-4o-mini'], status:'revoked', created:'2026-12-03', expires:'2027-03-03'},
+  {id:'k05', alias:'mkt-hetao',     memberId:'m05', models:['qwen-plus','gpt-4o-mini'], status:'active', created:'2026-12-04', expires:'2027-03-04'},
+  {id:'k06', alias:'mkt-sunming',   memberId:'m06', models:['qwen-plus'], status:'active', created:'2026-12-04', expires:'2027-03-04'},
+  {id:'k07', alias:'mkt-zhenghao',  memberId:'m07', models:['deepseek-chat'], status:'active', created:'2026-12-05', expires:'2027-03-05'},
+  {id:'k08', alias:'fin-zhoumin',   memberId:'m08', models:['qwen-plus','gpt-4o-mini'], status:'active', created:'2026-12-05', expires:'2027-03-05'},
+  {id:'k09', alias:'fin-gaoyuan',   memberId:'m09', models:['deepseek-chat'], status:'active', created:'2026-12-08', expires:'2027-03-08'},
+  {id:'k10', alias:'fin-xuran',     memberId:'m10', models:['qwen-plus'], status:'expired', created:'2026-09-01', expires:'2026-12-01'},
+];
+
+/* ---------------- 生成调用明细（固定种子，保证账目可复算） ---------------- */
+function rndFactory(seed){ let s = seed >>> 0; return () => (s = (s * 1664525 + 1013904223) >>> 0) / 4294967296; }
+const calls = [];
+(function buildCalls(){
+  const rnd = rndFactory(20261223);
+  const enabledModels = models.filter(m => m.enabled);
+  const N = 5200;
+  for (let i = 0; i < N; i++){
+    const member = members[Math.floor(rnd() * members.length)];
+    const model = enabledModels[Math.floor(rnd() * enabledModels.length)];
+    const day = 1 + Math.floor(rnd() * 23);
+    const ts = new Date(2026, 11, day, 8 + Math.floor(rnd() * 10), Math.floor(rnd() * 60));
+    const key = keys.find(k => k.memberId === member.id);
+    let status = 'success', reason = null;
+    const r = rnd();
+    if (r < 0.024) { status = 'rejected'; reason = 'budget'; }
+    else if (r < 0.034) { status = 'rejected'; reason = 'model'; }
+    else if (r < 0.038) { status = 'rejected'; reason = 'key'; }
+
+    let input = 0, output = 0, cache = 0, cost = 0, latency = 0, source = 'usage';
+    if (status === 'success'){
+      const base = 8000 + Math.floor(rnd() * 62000);
+      cache = (model.id === 'gpt-4o-mini' && rnd() < 0.42) ? Math.floor(base * (0.15 + rnd() * 0.3)) : 0;
+      input = base - cache;
+      output = 300 + Math.floor(rnd() * 2700);
+      cost = Math.round(input / 1000 * model.price.in * 10000)
+           + Math.round(output / 1000 * model.price.out * 10000)
+           + Math.round(cache / 1000 * model.price.cache * 10000);
+      latency = 700 + Math.floor(rnd() * 3300);
+      if (rnd() < 0.06) source = 'estimated';
+    } else {
+      latency = 8 + Math.floor(rnd() * 40);
+    }
+    calls.push({
+      id: 'req_20261223_' + (i + 1).toString(16).padStart(5, '0'),
+      ts, memberId: member.id, member: member.name, dept: member.dept,
+      modelId: model.id, vendor: model.vendor, upstream: model.upstream, proto: model.proto,
+      keyAlias: key.alias, input, output, cache, cost, status, reason, latency, source,
+      priceVersion: model.priceVersion,
+      priceSnapshot: model.price ? {...model.price} : null,
+    });
+  }
+  calls.sort((a, b) => b.ts - a.ts);
+})();
+
+/* ---------------- 预算（按明细推导，保证页面数字自洽） ---------------- */
+const monthCalls = () => calls.filter(c => c.ts.getFullYear() === 2026 && c.ts.getMonth() === 11);
+function sumCost(list){ return list.reduce((s, c) => s + c.cost, 0); }
+const DEPT_BUDGET_RATIO = {'研发部':0.86, '市场部':0.54, '财务部':0.31};
+const deptBudgets = departments.map(name => {
+  const spent = sumCost(monthCalls().filter(c => c.dept === name && c.status === 'success'));
+  return {name, budget: Math.max(50000, Math.round(spent / DEPT_BUDGET_RATIO[name] / 50000) * 50000),
+          threshold: 80, period:'自然月 · 2026-12-01 起', origBudget:null};
+});
+const MEMBER_BUDGET_RATIO = [0.92, 0.71, 0.55, 0.38, 0.83, 0.62, 0.45, 0.77, 0.58, 0.41];
+const memberBudgets = members.map((m, i) => {
+  const spent = sumCost(monthCalls().filter(c => c.memberId === m.id && c.status === 'success'));
+  return {memberId:m.id, budget: Math.max(10000, Math.round(spent / MEMBER_BUDGET_RATIO[i] / 10000) * 10000), threshold:80};
+});
+let globalBudget = Math.round(deptBudgets.reduce((s, d) => s + d.budget, 0) * 1.15 / 10000) * 10000;
+
+/* ---------------- 内容防泄漏（DLP）：词表、规则、命中事件 ---------------- */
+const DLP_ACTIONS = {block:'拒绝', mask:'打码', alert:'告警', pass:'放行'};
+const DLP_ACTION_CLS = {block:'bad', mask:'info', alert:'warn', pass:'muted'};
+const DLP_KINDS = ['个人敏感信息','企业机密','凭证泄露','违规内容','组合规则'];
+
+const dlpWordSets = [
+  {id:'W01', name:'企业机密词表（中文）', kind:'企业机密', note:'内部项目代号、客户清单、报价模板等中文业务词条',
+   entries:['启明','客户清单-2026Q4','报价单模板V3','未公开财务预测','年度预算底稿','渠道返点政策','供应商底价','待发布财报数据']},
+  {id:'W02', name:'违规承诺话术（中文）', kind:'违规内容', note:'营销与客服场景的违规承诺表述，仅对模型回复侧生效',
+   entries:['保本保息','稳赚不赔','保证收益','零风险高回报','监管兜底','百分百兑付']},
+  {id:'W03', name:'竞品与敏感品牌词', kind:'企业机密', note:'市场部标注的竞品名称与未公开合作品牌',
+   entries:['竞对甲','竞对乙','未公开合作品牌A','敏感渠道商B']},
+];
+
+const dlpRules = [
+  {id:'R01', name:'居民身份证号', kind:'个人敏感信息', dir:'in', method:'regex', expr:'(?<!\\d)\\d{17}[\\dXx](?!\\d) + 校验位',
+   action:'block', level:'高', enabled:true, hits:0, note:'18 位 + 末位校验位；命中在转发前拒绝'},
+  {id:'R02', name:'手机号（连续出现 ≥2 个）', kind:'个人敏感信息', dir:'in', method:'regex', expr:'(?<!\\d)1[3-9]\\d{9}(?!\\d)',
+   action:'mask', level:'中', enabled:true, hits:0, note:'同一提示词命中 2 个及以上手机号才触发'},
+  {id:'R03', name:'银行卡号', kind:'个人敏感信息', dir:'in', method:'regex', expr:'\\d{16,19} + Luhn 校验',
+   action:'alert', level:'高', enabled:true, hits:0, note:'Luhn 校验通过才计为命中，降低误报'},
+  {id:'R04', name:'密钥 / 凭证（sk-、AK/SK）', kind:'凭证泄露', dir:'in', method:'regex', expr:'sk-[A-Za-z0-9]{10,}|AKIA[0-9A-Z]{12,}',
+   action:'block', level:'高', enabled:true, hits:0, note:'提示词里粘贴真实密钥时直接拒绝'},
+  {id:'R05', name:'企业机密词表命中', kind:'企业机密', dir:'in', method:'words', setId:'W01',
+   action:'alert', level:'中', enabled:true, hits:0, note:'命中任一中文词条即告警，不阻断业务'},
+  {id:'R06', name:'客户信息组合（姓名 + 手机号 + 单号）', kind:'组合规则', dir:'out', method:'combo', expr:'名称 + 手机号 + 订单号 同时出现',
+   action:'alert', level:'中', enabled:true, hits:0, note:'仅监测：出向命中只留事件，不改写回复'},
+  {id:'R07', name:'违规承诺话术（出向）', kind:'违规内容', dir:'out', method:'words', setId:'W02',
+   action:'alert', level:'中', enabled:true, hits:0, note:'仅监测：出向命中只告警；如需阻断须先确认流式策略'},
+];
+
+/* 检测用的可执行匹配器：仅用于「检测试跑」与事件摘要，不参与记账 */
+const DLP_PATTERNS = {
+  R01:{re:/(?<!\d)\d{17}[\dXx](?!\d)/g, check:idCheck, mask:m => m.slice(0,6) + '********' + m.slice(-4)},
+  R02:{re:/(?<!\d)1[3-9]\d{9}(?!\d)/g, mask:m => m.slice(0,3) + '****' + m.slice(-4), min:2},
+  R03:{re:/(?<!\d)\d{16,19}(?!\d)/g, check:luhn, mask:m => m.slice(0,4) + ' **** **** ' + m.slice(-4)},
+  R04:{re:/\b(?:sk-[A-Za-z0-9]{10,}|AKIA[0-9A-Z]{12,})\b/g, mask:m => m.slice(0,6) + '••••••' + m.slice(-3)},
+};
+function idCheck(s){
+  const w = [7,9,10,5,8,4,2,1,6,3,7,9,10,5,8,4,2], c = '10X98765432';
+  let sum = 0;
+  for (let i = 0; i < 17; i++) sum += Number(s[i]) * w[i];
+  return c[sum % 11] === s[17].toUpperCase();
+}
+function luhn(s){
+  let sum = 0, dbl = false;
+  for (let i = s.length - 1; i >= 0; i--){ let d = Number(s[i]); if (dbl){ d *= 2; if (d > 9) d -= 9; } sum += d; dbl = !dbl; }
+  return sum % 10 === 0;
+}
+function dlpSetOf(rule){ return rule.setId ? dlpWordSets.find(w => w.id === rule.setId) : null; }
+function dlpRuleName(id){ const r = dlpRules.find(x => x.id === id); return r ? r.name : '—'; }
+function dlpCell(c){
+  if (!c.dlpAction) return '<span class="dim">—</span>';
+  const label = {block:'拒绝', mask:'打码', alert:'告警'}[c.dlpAction] || '—';
+  const cls = {block:'bad', mask:'info', alert:'warn'}[c.dlpAction];
+  return `<span class="pill ${cls}">${label}</span>` + (c.dlpEvent ? `<span class="mono" style="font-size:10.5px;color:#8A96A2"> · ${c.dlpEvent}</span>` : '');
+}
+function dlpActionPill(action, small){
+  const cls = DLP_ACTION_CLS[action] || 'muted';
+  return `<span class="pill ${cls}${small ? ' no-dot' : ''}">${DLP_ACTIONS[action] || action}</span>`;
+}
+function dlpLevelTag(level){ return `<span class="lvl ${level === '高' ? 'high' : (level === '中' ? 'mid' : 'low')}">${level}危</span>`; }
+function dlpDirTag(dir){
+  return `<span class="dir ${dir}"><b>${dir === 'in' ? '入向' : '出向'}</b> · ${dir === 'in' ? '提示词' : '模型回复'}</span>`;
+}
+function dlpPendingCount(){ return dlpEvents.filter(e => e.status === '待处置').length; }
+function dlpScopedEvents(){
+  const dept = ROLES[state.role].dept;
+  return dept ? dlpEvents.filter(e => e.dept === dept) : dlpEvents;
+}
+function maskHTML(s){ return esc(s).replace(/\{\{([\s\S]*?)\}\}/g, '<mark>$1</mark>'); }
+function dlpScan(text, dir){
+  const hits = [];
+  if (!text) return {hits, masked:text || '', blocked:false};
+  let masked = text;
+  dlpRules.filter(r => r.enabled && r.dir === dir).forEach(r => {
+    let count = 0;
+    if (r.method === 'words'){
+      const set = dlpSetOf(r);
+      (set ? set.entries : []).forEach(w => {
+        const n = masked.split(w).length - 1;
+        if (n > 0){ count += n; masked = masked.split(w).join('＊'.repeat(w.length)); }
+      });
+    } else if (r.method === 'combo'){
+      const hasName = /[\u4e00-\u9fa5]{2,4}(先生|女士|经理)?/.test(masked);
+      const hasPhone = /(?<!\d)1[3-9]\d{9}(?!\d)/.test(masked);
+      const hasOrder = /(订单|单号|工单)[:：]?\s*\d{6,}/.test(masked);
+      count = (hasName && hasPhone && hasOrder) ? 1 : 0;
+      if (count) masked = masked.replace(/((?<!\d)1[3-9]\d{9}(?!\d))/, m => m.slice(0,3) + '****' + m.slice(-4));
+    } else {
+      const p = DLP_PATTERNS[r.id];
+      if (p){
+        const found = (masked.match(p.re) || []).filter(m => !p.check || p.check(m));
+        count = found.length;
+        if (count && (!p.min || count >= p.min)){
+          masked = masked.replace(p.re, m => (!p.check || p.check(m)) ? p.mask(m) : m);
+        } else {
+          count = 0;
+        }
+      } else if (r.method === 'regex' && r.expr){
+        try {
+          const re = new RegExp(r.expr, 'g');
+          count = (masked.match(re) || []).length;
+          if (count) masked = masked.replace(re, m => '＊'.repeat(Math.min(m.length, 12)));
+        } catch (err) { count = 0; }
+      }
+    }
+    if (count) hits.push({rule:r, count});
+  });
+  const blocked = hits.some(h => h.rule.action === 'block');
+  return {hits, masked, blocked};
+}
+
+/* 命中事件：与 calls 中的真实明细一一关联（时间/成员/模型/请求 ID 取自该条明细） */
+const DLP_SAMPLE = {
+  R01:['请帮我把客户张伟的身份证号 {{110105********1234}} 填进这份开户表格，并核对签发机关。',
+       '这段合同里有个身份证 {{310101********0021}}，帮我确认出生日期与性别码是否正确。'],
+  R02:['把下面这批客户手机号整理成表格：{{138****6621}}、{{159****2077}}、{{186****9034}}，共 3 条。',
+       '回访名单里 {{139****8802}} 和 {{137****3390}} 打不通，帮我写一段短信模板。'],
+  R03:['这张卡号 {{6222 **** **** 1234}} 的开户行是哪家？帮我判断是不是对公账户。',
+       '给这 5 张卡做收款登记，其中一张是 {{6217 **** **** 5521}}，格式要怎么校验？'],
+  R04:['这段配置里带了 {{sk-live-••••••9f3a}}，为什么一直返回 401？帮我看下请求头。',
+       '同事说用 {{AKIA••••••••Q7Z2}} 就能直连，帮我写一个最小可用的调用示例。'],
+  R05:['帮我润色这段内部通报：{{启明}} 项目的 {{客户清单-2026Q4}} 已确认，下周三汇报。',
+       '把 {{报价单模板V3}} 里的折扣口径改成新版，顺便核对 {{未公开财务预测}}。'],
+  R06:['模型回复：客户 {{张伟}} / {{138****6621}} / 订单 20261223001 已受理，预计 48 小时处理。',
+       '模型回复：已将 {{李悦}} 的 {{139****2210}} 与工单 20261219007 关联。'],
+  R07:['模型回复：该产品 {{保本保息}}、{{稳赚不赔}}，适合全部风险偏好客户。',
+       '模型回复：本方案 {{保证收益}} 且 {{零风险高回报}}，可放心推荐。'],
+};
+
+const dlpEvents = [];
+(function buildDlpEvents(){
+  const plan = [
+    // [calls 下标, 规则, 处置状态]  —— 取固定下标保证每次打开数据一致
+    [3,'R01','待处置'],[18,'R02','待处置'],[40,'R04','待处置'],[77,'R05','待处置'],
+    [105,'R06','待处置'],[160,'R03','待处置'],[214,'R01','待处置'],[260,'R07','待处置'],
+    [341,'R05','已处置'],[402,'R02','已处置'],[470,'R01','已处置'],[530,'R04','已处置'],
+    [610,'R03','已忽略'],[705,'R05','已处置'],[812,'R02','已处置'],[900,'R07','已处置'],
+    [1010,'R01','已处置'],[1120,'R05','已忽略'],[1230,'R06','已处置'],[1350,'R02','已处置'],
+    [1470,'R01','已处置'],[1600,'R04','已处置'],[1750,'R03','已处置'],[1890,'R05','已处置'],
+    [2020,'R02','已忽略'],[2160,'R01','已处置'],[2300,'R07','已处置'],[2440,'R05','已处置'],
+    [2600,'R02','已处置'],[2750,'R04','已处置'],[2900,'R01','已处置'],[3050,'R06','已处置'],
+    [3200,'R03','已处置'],[3400,'R05','已处置'],[3600,'R02','已处置'],[3800,'R01','已处置'],
+    [4050,'R05','已处置'],[4300,'R07','已处置'],
+  ];
+  const times = {};
+  plan.forEach(([idx, ruleId, status], n) => {
+    const call = calls[idx];
+    if (!call) return;
+    const rule = dlpRules.find(r => r.id === ruleId);
+    const pool = DLP_SAMPLE[ruleId] || ['（示例片段已打码）'];
+    times[ruleId] = (times[ruleId] || 0) + 1;
+    const sample = pool[(times[ruleId] - 1) % pool.length];
+    const action = rule.action;
+    rule.hits++;
+    if (action === 'block'){
+      call.status = 'rejected'; call.reason = 'dlp';
+      call.input = 0; call.output = 0; call.cache = 0; call.cost = 0; call.latency = 9;
+    }
+    call.dlpAction = action;
+    call.dlpRule = ruleId;
+    call.dlpEvent = 'EVT-' + (0x10000 + n * 733).toString(16).toUpperCase().slice(0, 6);
+    dlpEvents.push({
+      id:call.dlpEvent, ts:call.ts, ruleId, dir:rule.dir, action, level:rule.level,
+      memberId:call.memberId, member:call.member, dept:call.dept, modelId:call.modelId,
+      callId:call.id, status, sample,
+      handledBy: status === '待处置' ? null : '李衡',
+      handledAt: status === '待处置' ? null : new Date(call.ts.getTime() + 3600 * 1000 * (6 + (n % 9))),
+    });
+  });
+  dlpEvents.sort((a, b) => b.ts - a.ts);
+})();
+
+/* 白名单 / 黑名单（误报治理） */
+const dlpLists = {
+  white:[
+    {id:'W-01', kind:'成员', value:'李悦（研发部）', from:'EVT-117A0E', reason:'联调样例数据，提示词含测试身份证，已确认非真实客户信息', by:'李衡', at:'2026-12-18 10:22', expire:'永久'},
+    {id:'W-02', kind:'词条', value:'供应商底价', from:'EVT-12C7B4', reason:'采购询价场景需要引用，已与法务确认可行', by:'李衡', at:'2026-12-20 15:40', expire:'2026-12-30'},
+  ],
+  black:[
+    {id:'B-01', kind:'成员', value:'王恪（研发部）', from:'EVT-1039A1', reason:'多次在提示词中粘贴真实密钥，已阻断并要求整改', by:'李衡', at:'2026-12-16 09:05', expire:'永久'},
+    {id:'B-02', kind:'词条', value:'客户清单-2026Q4', from:'EVT-11B2C6', reason:'该词表文件已确认属客户商业机密，禁止外发', by:'李衡', at:'2026-12-19 17:12', expire:'永久'},
+  ],
+};
+function dlpListStatus(r){ return r.expire === '永久' || r.expire >= TODAY_KEY ? '生效中' : '已到期'; }
+function dlpEventActions(){ return [...new Set(dlpEvents.map(e => e.ruleId))]; }
+/* 让初始名单的来源事件指向真实事件编号，保证「名单 → 事件 → 明细」可追溯 */
+(function linkListToEvents(){
+  const pick = fn => { const e = dlpEvents.filter(fn)[0]; return e ? e.id : '—'; };
+  const find = (listId, ev) => { const r = [...dlpLists.white, ...dlpLists.black].find(x => x.id === listId); if (r && ev) r.from = ev; };
+  find('W-01', pick(e => e.ruleId === 'R01'));
+  find('W-02', pick(e => e.ruleId === 'R05'));
+  find('B-01', pick(e => e.ruleId === 'R04'));
+  find('B-02', pick(e => e.ruleId === 'R05' && e.level === '中'));
+})();
+
+/* ---------------- 状态 ---------------- */
+const state = {
+  page: 'P1',
+  role: 'admin',
+  view: 'normal',           // normal | empty | denied | error
+  range: 'month',           // today | 7d | month
+  p1dept: 'all',
+  p3status: 'all',
+  p4dept: '研发部',
+  p6: {dept:'all', member:'all', model:'all', status:'all', range:'month', q:'', page:1},
+  p7: {dim:'dept', range:'month', from:'2026-12-01', to:'2026-12-23'},
+  p9: {dir:'all', q:'', testIn:'', testOut:''},
+  p10: {kind:'all', dir:'all', level:'all', status:'all', q:''},
+  p11: {tab:'white', q:''},
+  demo: {step:0, origBudget:null, lastRejectedId:null, lastSuccessId:null},
+};
+
+/* ---------------- 通用计算 ---------------- */
+function inRange(ts, range){
+  if (range === 'today') return dateStr(ts) === TODAY_KEY;
+  if (range === '7d') return ts >= new Date(2026, 11, 17, 0, 0, 0);
+  return ts.getFullYear() === 2026 && ts.getMonth() === 11;
+}
+function roleCalls(){
+  const r = ROLES[state.role];
+  return r.dept ? calls.filter(c => c.dept === r.dept) : calls;
+}
+function agg(list){
+  const o = {count:list.length, input:0, output:0, cache:0, cost:0, success:0, rejected:0, estimated:0};
+  for (const c of list){
+    o.input += c.input; o.output += c.output; o.cache += c.cache; o.cost += c.cost;
+    if (c.status === 'rejected') o.rejected++; else o.success++;
+    if (c.source === 'estimated') o.estimated++;
+  }
+  return o;
+}
+function groupAgg(list, keyFn){
+  const map = new Map();
+  for (const c of list){
+    const k = keyFn(c);
+    if (!map.has(k)) map.set(k, {key:k, count:0, input:0, output:0, cache:0, cost:0, rejected:0});
+    const g = map.get(k);
+    g.count++; g.input += c.input; g.output += c.output; g.cache += c.cache; g.cost += c.cost;
+    if (c.status === 'rejected') g.rejected++;
+  }
+  return [...map.values()];
+}
+function statusPill(c){
+  if (c.status === 'success'){
+    if (c.dlpAction === 'mask') return '<span class="pill info">成功 · 已打码</span>';
+    if (c.dlpAction === 'alert') return '<span class="pill warn">成功 · 命中告警</span>';
+    return '<span class="pill ok">成功</span>';
+  }
+  if (c.reason === 'budget') return '<span class="pill bad">被拒 · 超预算</span>';
+  if (c.reason === 'dlp') return '<span class="pill bad">被拒 · 命中敏感信息</span>';
+  if (c.reason === 'model') return '<span class="pill warn">被拒 · 模型未授权</span>';
+  return '<span class="pill bad">被拒 · 密钥无效</span>';
+}
+function meter(spent, budget, threshold){
+  const p = ratio(spent, budget);
+  const cls = spent > budget ? 'bad' : (p >= 90 ? 'warn' : '');
+  const w = Math.min(100, p);
+  return `<div class="meter-cell"><div class="meter"><div class="fill ${cls}" style="width:${w}%"></div>
+    <div class="threshold" style="left:${threshold || 80}%"></div></div>
+    <span>${p.toFixed(1)}%</span></div>`;
+}
+function dailySeries(list, range){
+  if (range === 'today'){
+    const rows = Array.from({length:24}, (_, h) => ({label: pad(h) + ':00', count:0, cost:0, key:'h'+h}));
+    list.forEach(c => { if (dateStr(c.ts) === TODAY_KEY){ const h = c.ts.getHours(); rows[h].count++; rows[h].cost += c.cost; } });
+    return rows;
+  }
+  if (range === '7d'){
+    const rows = [];
+    for (let i = 6; i >= 0; i--){
+      const d = new Date(2026, 11, 23 - i);
+      rows.push({label: `${d.getMonth()+1}/${d.getDate()}`, count:0, cost:0, key: dateStr(d)});
+    }
+    list.forEach(c => { const r = rows.find(x => x.key === dateStr(c.ts)); if (r){ r.count++; r.cost += c.cost; } });
+    return rows;
+  }
+  const rows = [];
+  for (let d = 1; d <= 23; d++) rows.push({label: `12/${d}`, count:0, cost:0, key: `2026-12-${pad(d)}`});
+  list.forEach(c => { const r = rows.find(x => x.key === dateStr(c.ts)); if (r){ r.count++; r.cost += c.cost; } });
+  return rows;
+}
+function sparkline(rows){
+  const w = 680, h = 132, px = 4, pt = 12, pb = 10;
+  const vals = rows.map(r => r.count);
+  const max = Math.max(...vals, 1);
+  const step = vals.length > 1 ? (w - px * 2) / (vals.length - 1) : 0;
+  const pts = vals.map((v, i) => [px + i * step, h - pb - (h - pb - pt) * (v / max)]);
+  const line = pts.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ');
+  const area = `${line} L${(px + (vals.length - 1) * step).toFixed(1)},${h - pb} L${px},${h - pb} Z`;
+  return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" style="width:100%;height:148px;display:block">
+    <defs><linearGradient id="sparkFill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2B4A78" stop-opacity=".20"/><stop offset="1" stop-color="#2B4A78" stop-opacity="0"/>
+    </linearGradient></defs>
+    <path d="${area}" fill="url(#sparkFill)"></path>
+    <path d="${line}" fill="none" stroke="#2B4A78" stroke-width="1.8" vector-effect="non-scaling-stroke" stroke-linejoin="round"></path>
+  </svg>`;
+}
+
+/* ---------------- 弹窗 / 抽屉 / 提示 ---------------- */
+function openModal(opt){
+  $('#modal-root').innerHTML = `<div class="overlay" data-overlay="1">
+    <div class="modal" role="dialog" aria-modal="true" ${opt.wide ? 'style="max-width:760px"' : ''}>
+      <div class="modal-head">
+        <div><h3>${opt.title}</h3>${opt.desc ? `<div class="desc">${opt.desc}</div>` : ''}</div>
+        <button class="x" data-action="close-modal" aria-label="关闭">×</button>
+      </div>
+      <div class="modal-body">${opt.body}</div>
+      ${opt.footer ? `<div class="modal-foot">${opt.footer}</div>` : ''}
+    </div>
+  </div>`;
+  const first = $('#modal-root input, #modal-root select, #modal-root textarea');
+  if (first) first.focus();
+}
+function closeModal(){ $('#modal-root').innerHTML = ''; }
+function openDrawer(opt){
+  $('#drawer-root').innerHTML = `<div class="overlay drawer-ov" data-overlay="1">
+    <aside class="drawer" role="dialog" aria-modal="true">
+      <div class="modal-head">
+        <div><h3>${opt.title}</h3>${opt.desc ? `<div class="desc">${opt.desc}</div>` : ''}</div>
+        <button class="x" data-action="close-drawer" aria-label="关闭">×</button>
+      </div>
+      <div class="modal-body">${opt.body}</div>
+      ${opt.footer ? `<div class="modal-foot">${opt.footer}</div>` : ''}
+    </aside>
+  </div>`;
+}
+function closeDrawer(){ $('#drawer-root').innerHTML = ''; }
+function toast(msg, kind){
+  const el = document.createElement('div');
+  el.className = 'toast ' + (kind || '');
+  el.innerHTML = `<span class="t-ico">${icon(kind === 'bad' ? 'alert' : (kind === 'warn' ? 'alert' : 'check'), 14)}</span><span>${msg}</span>`;
+  $('#toast-root').appendChild(el);
+  setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity .2s'; }, 3400);
+  setTimeout(() => el.remove(), 3700);
+}
+
+/* ---------------- 外壳渲染 ---------------- */
+function canAccess(page){
+  return ROLES[state.role].pages.includes(page);
+}
+function renderNav(){
+  const pending = (typeof dlpPendingCount === 'function') ? dlpPendingCount() : 0;
+  $('#nav').innerHTML = PAGE_GROUPS.map(g => {
+    const items = PAGES.filter(p => p.group === g).map(p => {
+      const ok = canAccess(p.id);
+      const dot = (p.id === 'P10' && ok && pending) ? '<span class="n-dot" title="有待处置事件"></span>' : '';
+      return `<button class="nav-item ${state.page === p.id ? 'active' : ''} ${ok ? '' : 'locked'}"
+        data-action="nav" data-page="${p.id}" title="${ok ? p.name : '当前身份无权限'}" aria-current="${state.page === p.id ? 'page' : 'false'}">
+        ${icon(p.icon)}<span>${p.name}</span>${dot}
+        ${ok ? `<span class="p-code">${p.id}</span>` : '<span class="lock">受限</span>'}
+      </button>`;
+    }).join('');
+    return `<div class="nav-section">${g}</div>${items}`;
+  }).join('');
+}
+function renderHeader(){
+  const p = PAGES.find(x => x.id === state.page);
+  $('#page-title').textContent = p.name;
+  $('#page-sub').textContent = p.sub;
+  $('#role').value = state.role;
+}
+function renderFooter(){
+  $('#footer').innerHTML = `
+    <span><b>内部验证 demo</b> · 数据为测试数据（2026-12-01 至 2026-12-23）</span>
+    <span class="dot"></span><span>金额单位人民币，保留 4 位小数</span>
+    <span class="dot"></span><span>token 千分位显示</span>
+    <span class="dot"></span><span>原型 v0.2 · 2026-12-23（新增内容防泄漏 P9–P11）</span>
+    <a style="margin-left:auto" data-action="nav" data-page="P8">口径与边界说明 →</a>`;
+}
+function renderDemoPanel(){
+  $('#state-grid').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.view === state.view));
+  const tips = {
+    normal: '当前：正常数据。切换状态可在任意页面查看空 / 无权限 / 失败三态设计。',
+    empty: '当前：空状态。展示新环境尚无数据时的引导；点击页面内主按钮可回到正常数据。',
+    denied: '当前：无权限。模拟 403 页面表现；P8 说明页不受影响。',
+    error: '当前：加载失败。展示接口失败与请求 ID，可点击“重试”恢复。',
+  };
+  $('#demo-panel-tip').textContent = tips[state.view];
+  const labels = {normal:'正常数据', empty:'空状态', denied:'无权限', error:'加载失败'};
+  $('#demo-state-label').textContent = labels[state.view];
+}
+
+/* ---------------- 三态 ---------------- */
+function deniedPage(reason, detail, code){
+  return `<div class="page"><div class="state-card denied">
+    <div class="ico-wrap">${icon('lock', 22)}</div>
+    <h3>无权限访问</h3>
+    <p>${reason}</p>
+    <p style="color:#8A9994">${detail || ''}</p>
+    <div class="meta">HTTP 403 · ${code || 'permission_denied'}</div>
+    <div class="actions">
+      <button class="btn primary" data-action="go-home">返回有权限的页面</button>
+      <button class="btn" data-action="nav" data-page="P8">查看口径与边界说明</button>
+    </div>
+  </div></div>`;
+}
+function errorPage(){
+  return `<div class="page"><div class="state-card error">
+    <div class="ico-wrap">${icon('alert', 22)}</div>
+    <h3>页面加载失败</h3>
+    <p>账本接口请求超时（HTTP 502），本页数据未能加载。请确认网关服务与账本服务状态后重试。</p>
+    <div class="meta">请求 ID：req_ui_20261223_7f2a91 · 接口：/api/v1/spend/summary</div>
+    <div class="actions">
+      <button class="btn primary" data-action="reset-view">${icon('retry', 14)} 重试</button>
+      <button class="btn" data-action="nav" data-page="P8">查看口径与边界说明</button>
+    </div>
+    <p style="margin-top:8px;font-size:11px;color:#9AA8A3">提示：失败态仅影响当前页，不中断正在进行的模型调用（记账为异步写入）。</p>
+  </div></div>`;
+}
+const EMPTY = {
+  P1: `<div class="state-card">
+      <div class="ico-wrap">${icon('gauge', 22)}</div>
+      <h3>所选区间内暂无受管调用</h3>
+      <p>新环境尚未有客户端通过网关发起调用。让研发把 baseURL 指向网关、使用签发的虚拟密钥调用一次模型后，这里会出现受管调用量、token 与成本。</p>
+      <div class="actions"><button class="btn primary" data-action="nav" data-page="P8">查看接入与计量说明</button>
+      <button class="btn" data-action="reset-view">回到正常数据</button></div>
+    </div>`,
+  P2: `<div class="state-card">
+      <div class="ico-wrap">${icon('box', 22)}</div>
+      <h3>尚未接入任何模型</h3>
+      <p>先接入模型并录入人民币价目表，才能签发密钥并开始计费。未录价目表的模型不可启用。</p>
+      <div class="actions"><button class="btn primary" data-action="open-model">${icon('plus', 14)} 新增模型</button>
+      <button class="btn" data-action="reset-view">回到正常数据</button></div>
+    </div>`,
+  P3: `<div class="state-card">
+      <div class="ico-wrap">${icon('key', 22)}</div>
+      <h3>尚未签发虚拟密钥</h3>
+      <p>密钥用于成员调用模型，可限定可用模型、有效期与月预算。完整密钥仅在创建成功后展示一次。</p>
+      <div class="actions"><button class="btn primary" data-action="open-key">${icon('plus', 14)} 签发密钥</button>
+      <button class="btn" data-action="reset-view">回到正常数据</button></div>
+    </div>`,
+  P4: `<div class="state-card">
+      <div class="ico-wrap">${icon('users', 22)}</div>
+      <h3>当前部门下暂无成员</h3>
+      <p>新增成员后即可为其签发虚拟密钥；成员调岗只影响后续调用，历史账目按原部门保留。</p>
+      <div class="actions"><button class="btn primary" data-action="open-member">${icon('plus', 14)} 新增成员</button>
+      <button class="btn" data-action="reset-view">回到正常数据</button></div>
+    </div>`,
+  P5: `<div class="state-card">
+      <div class="ico-wrap">${icon('wallet', 22)}</div>
+      <h3>尚未设置任何预算</h3>
+      <p>预算按自然月生效，达提醒阈值时页面提示，超过上限的调用会被拒绝（429）。</p>
+      <div class="actions"><button class="btn primary" data-action="adjust-budget" data-kind="dept" data-name="研发部">设置部门预算</button>
+      <button class="btn" data-action="reset-view">回到正常数据</button></div>
+    </div>`,
+  P6: `<div class="state-card">
+      <div class="ico-wrap">${icon('list', 22)}</div>
+      <h3>没有符合条件的调用记录</h3>
+      <p>当前筛选条件下没有明细。可放宽时间范围、切换部门/模型，或清除状态筛选后重试。</p>
+      <div class="actions"><button class="btn primary" data-action="p6-reset">清除筛选</button>
+      <button class="btn" data-action="reset-view">回到正常数据</button></div>
+    </div>`,
+  P7: `<div class="state-card">
+      <div class="ico-wrap">${icon('chart', 22)}</div>
+      <h3>所选区间内暂无可汇总数据</h3>
+      <p>报表由调用明细按归因规则汇总而来。先产生调用明细，或切换到本月区间查看。</p>
+      <div class="actions"><button class="btn primary" data-action="p7-month">查看本月</button>
+      <button class="btn" data-action="reset-view">回到正常数据</button></div>
+    </div>`,
+  P9: `<div class="state-card">
+      <div class="ico-wrap">${icon('shield', 22)}</div>
+      <h3>尚未配置内容检测规则</h3>
+      <p>先新增规则（身份证、手机号、银行卡、密钥凭证、自定义正则）或绑定关键词词表，规则保存后立即进入检测链路。默认动作建议先用「告警」，观察误报后再收紧为「打码」或「拒绝」。</p>
+      <div class="actions"><button class="btn primary" data-action="dlp-rule-new">${icon('plus', 14)} 新增规则</button>
+      <button class="btn" data-action="reset-view">回到正常数据</button></div>
+    </div>`,
+  P10: `<div class="state-card">
+      <div class="ico-wrap">${icon('alert', 22)}</div>
+      <h3>暂无命中事件</h3>
+      <p>规则启用后，提示词或模型回复命中才会生成事件。若确认已产生调用但无事件，可到「内容防泄漏策略」用检测试跑核对规则是否生效。</p>
+      <div class="actions"><button class="btn primary" data-action="nav" data-page="P9">去检测试跑</button>
+      <button class="btn" data-action="reset-view">回到正常数据</button></div>
+    </div>`,
+  P11: `<div class="state-card">
+      <div class="ico-wrap">${icon('ban', 22)}</div>
+      <h3>名单为空</h3>
+      <p>白名单用于免检（例如联调样例数据），黑名单用于直接阻断。建议从命中事件的处置入口加入，这样每条名单都能追溯到来源事件与原因。</p>
+      <div class="actions"><button class="btn primary" data-action="nav" data-page="P10">去命中事件处置</button>
+      <button class="btn" data-action="reset-view">回到正常数据</button></div>
+    </div>`,
+};
+
+/* ============================================================
+   P1 概览 Dashboard
+   ============================================================ */
+function pageP1(){
+  const scoped = roleCalls();
+  const isDept = state.role === 'dept';
+  const base = isDept ? scoped : (state.p1dept === 'all' ? scoped : scoped.filter(c => c.dept === state.p1dept));
+  const list = base.filter(c => inRange(c.ts, state.range));
+  const a = agg(list);
+  const rows = dailySeries(list, state.range);
+  const peak = rows.reduce((m, r) => (r.count > m.count ? r : m), rows[0] || {count:0, label:'-'});
+  const deptAgg = departments.map(name => {
+    const sub = list.filter(c => c.dept === name);
+    return {name, count:sub.length, cost:sumCost(sub)};
+  }).sort((x, y) => y.cost - x.cost);
+  const memberAgg = groupAgg(list, c => c.memberId).map(g => {
+    const m = members.find(x => x.id === g.key);
+    return {name:m.name, dept:m.dept, count:g.count, cost:g.cost};
+  }).sort((x, y) => y.cost - x.cost).slice(0, 5);
+  const maxDept = Math.max(...deptAgg.map(d => d.cost), 1);
+  const maxMember = Math.max(...memberAgg.map(d => d.cost), 1);
+  const modelAgg = groupAgg(list, c => c.modelId).sort((x, y) => y.count - x.count);
+  const recent = list.slice(0, 6);
+  const rangeLabel = {today:'今日', '7d':'近 7 天', month:'本月'}[state.range];
+  const inPage = new Set(list.map(c => c.id));
+  const dlpEvs = dlpScopedEvents().filter(e => inPage.has(e.callId));
+  const dlpBlocked = list.filter(c => c.reason === 'dlp').length;
+  const dlpMasked = list.filter(c => c.dlpAction === 'mask').length;
+  const dlpAlerted = list.filter(c => c.dlpAction === 'alert').length;
+  const dlpPending = dlpEvs.filter(e => e.status === '待处置').length;
+
+  const card = (k, v, unit, s, target, cls, extra) => `
+    <button class="stat ${cls || ''}" data-action="drill" data-target="${target}" ${extra || ''}>
+      <span class="arrow">›</span>
+      <span class="k">${k}</span>
+      <span class="v">${v}${unit ? `<small>${unit}</small>` : ''}</span>
+      <span class="s">${s}</span>
+    </button>`;
+
+  return `
+  <div class="page">
+    <div class="banner-demo">
+      <span><b>内部验证 demo</b> · 数据为测试数据（2026-12-01 至 2026-12-23）</span>
+      <span style="color:#8A6A32">对外口径：受管调用量 / 受管成本</span>
+      <a class="link" data-action="nav" data-page="P8">口径与边界说明 →</a>
+    </div>
+
+    <div class="card tight" style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
+      <div class="seg">
+        ${['today','7d','month'].map(r => `<button class="${state.range === r ? 'on' : ''}" data-action="p1-range" data-range="${r}">${{today:'今日','7d':'近 7 天',month:'本月'}[r]}</button>`).join('')}
+      </div>
+      <div class="field"><label for="p1-dept">部门</label>
+        <select id="p1-dept" data-filter="p1-dept" ${isDept ? 'disabled' : ''}>
+          ${isDept ? `<option>${ROLES[state.role].dept}</option>`
+            : `<option value="all" ${state.p1dept === 'all' ? 'selected' : ''}>全部部门</option>` +
+              departments.map(d => `<option value="${d}" ${state.p1dept === d ? 'selected' : ''}>${d}</option>`).join('')}
+        </select>
+      </div>
+      <span style="font-size:11.5px;color:#8A9994">数据截至 2026-12-23 18:10 · ${rangeLabel}</span>
+      ${isDept ? '<span class="pill info">部门负责人仅可见本部门数据</span>' : ''}
+      <span style="margin-left:auto;font-size:11.5px;color:#8A9994">口径固定：受管调用量 / 受管成本</span>
+    </div>
+
+    <div class="stats">
+      ${card('受管调用量', num(a.count), '次', `成功 ${num(a.success)} · 被拒 ${num(a.rejected)}`, 'P6')}
+      ${card('受管输入 token', num(a.input), '', '不含缓存命中部分', 'P6')}
+      ${card('受管输出 token', num(a.output), '', '按上游 usage 计量', 'P6')}
+      ${card('受管缓存 token', num(a.cache), '', '缓存命中单独成列', 'P6')}
+      ${card('受管成本', money(a.cost), '', `按价目表 v2026-12-01 计费`, 'P7', 'accent')}
+      ${card('拒绝次数', num(a.rejected), '次', `今日 ${num(list.filter(c => dateStr(c.ts) === TODAY_KEY && c.status === 'rejected').length)} 次 · 仅统计受管范围`, 'P6', a.rejected ? 'bad' : '', 'data-drill="rejected"')}
+    </div>
+
+    <div class="note">
+      <span class="ico">${icon('info', 14)}</span>
+      <span>受管调用量指经网关完成的调用次数；成本按调用时点的价目表单价快照计算，改价不追溯历史。本页不提供以企业全部 AI 调用为分母的比率类指标。</span>
+    </div>
+
+    <div class="strip">
+      <div class="si dlp"><span class="k">内容命中事件</span><span class="v">${num(dlpEvs.length)}<small>条</small></span><span class="f">规则命中后生成事件，携带打码片段</span></div>
+      <div class="si"><span class="k">待处置</span><span class="v" style="color:${dlpPending ? 'var(--danger)' : 'inherit'}">${num(dlpPending)}<small>条</small></span><span class="f"><a data-action="nav" data-page="P10">去命中事件处理 →</a></span></div>
+      <div class="si"><span class="k">拒绝（转发前）</span><span class="v">${num(dlpBlocked)}<small>次</small></span><span class="f">不产生 token 与成本</span></div>
+      <div class="si"><span class="k">打码放行 / 仅告警</span><span class="v">${num(dlpMasked)}<small> / ${num(dlpAlerted)}</small></span><span class="f">按规则动作执行，调用照常记账</span></div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-head">
+          <div><h2>调用趋势</h2><div class="desc">${rangeLabel}内每日受管调用量（次）</div></div>
+          <div class="right"><span class="pill plain no-dot">峰值 ${peak.label} · ${num(peak.count)} 次</span></div>
+        </div>
+        ${sparkline(rows)}
+        <div style="display:flex;justify-content:space-between;font-size:10.5px;color:#8A9994;margin-top:2px">
+          <span>${rows[0] ? rows[0].label : ''}</span><span>${rows[Math.floor(rows.length / 2)] ? rows[Math.floor(rows.length / 2)].label : ''}</span><span>${rows[rows.length - 1] ? rows[rows.length - 1].label : ''}</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div><h2>${isDept ? '本部门 Top 成员' : 'Top 部门'}</h2><div class="desc">${isDept ? '按受管成本排序（部门负责人视角）' : '按受管成本排序，点击行可下钻'}</div></div>
+          <div class="right"><a class="link" data-action="nav" data-page="P7">查看归因报表 →</a></div>
+        </div>
+        <div class="bars">
+          ${(isDept ? memberAgg : deptAgg).map((d, i) => `
+            <div class="bar-row">
+              <span class="lbl" title="${d.name}">${d.name}${isDept && d.dept ? `<span style="color:#9AA8A3"> · ${d.dept}</span>` : ''}</span>
+              <div class="bar-track"><div class="bar-fill" style="width:${Math.max(2, (d.cost / (isDept ? maxMember : maxDept)) * 100)}%"></div></div>
+              <span class="val">${money(d.cost)}<em>${num(d.count)} 次</em></span>
+            </div>`).join('')}
+        </div>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-head">
+          <div><h2>Top 模型</h2><div class="desc">按调用量排序 · token 为输入+输出+缓存</div></div>
+          <div class="right"><a class="link" data-action="nav" data-page="P2">模型与价目表 →</a></div>
+        </div>
+        <div class="table-wrap">
+          <table class="tb">
+            <thead><tr><th>模型</th><th>供应商</th><th class="r">调用量</th><th class="r">token</th><th class="r">成本</th></tr></thead>
+            <tbody>
+              ${modelAgg.map(g => {
+                const m = models.find(x => x.id === g.key);
+                return `<tr><td class="strong">${m.alias}</td><td class="dim">${m.vendor}</td>
+                  <td class="r">${num(g.count)}</td><td class="r">${num(g.input + g.output + g.cache)}</td><td class="r">${money(g.cost)}</td></tr>`;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div><h2>最近调用</h2><div class="desc">最新 6 条明细 · 被拒记录可查看原因与请求 ID</div></div>
+          <div class="right"><a class="link" data-action="nav" data-page="P6">全部明细 →</a></div>
+        </div>
+        <div class="mini-list">
+          ${recent.map(c => `
+            <div class="mini-row" data-action="open-call" data-id="${c.id}" style="cursor:pointer">
+              <span class="t">${timeStr(c.ts)}</span>
+              <span class="m"><b>${c.member}</b> · ${c.modelId}</span>
+              ${statusPill(c)}
+            </div>`).join('')}
+        </div>
+      </div>
+    </div>
+  </div>`;
+}
+
+/* ============================================================
+   P2 模型与价目表
+   ============================================================ */
+function pageP2(){
+  const rows = models.slice().sort((a, b) => (b.enabled ? 1 : 0) - (a.enabled ? 1 : 0));
+  return `
+  <div class="page">
+    <div class="banner-demo"><span><b>内部验证 demo</b> · 本期接入 3 家厂商（海外 1 家 + 国内 2 家）</span>
+      <a class="link" data-action="nav" data-page="P8">范围说明 →</a></div>
+
+    <div class="card">
+      <div class="card-head">
+        <div><h2>模型别名</h2><div class="desc">客户端只认对外模型名，切换上游不改客户端代码。未录入价目表的模型不可启用。</div></div>
+        <div class="right">
+          <button class="btn" data-action="open-import">${icon('download', 14)} 导入价目表</button>
+          <button class="btn primary" data-action="open-model">${icon('plus', 14)} 新增模型</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table class="tb">
+          <thead><tr>
+            <th>对外模型名</th><th>厂商</th><th>上游模型</th><th>单价（输入 / 输出 / 缓存，¥/千 token）</th>
+            <th>价目表版本</th><th>状态</th><th class="r">操作</th>
+          </tr></thead>
+          <tbody>
+            ${rows.map(m => `<tr>
+              <td class="strong">${m.alias}</td>
+              <td>${m.vendor}</td>
+              <td class="mono dim" style="font-size:11.5px">${m.upstream}</td>
+              <td class="mono">${m.price ? `${m.price.in.toFixed(4)} / ${m.price.out.toFixed(4)} / ${m.price.cache.toFixed(4)}` : '<span style="color:#AE2A1E">未录入</span>'}</td>
+              <td>${m.priceVersion ? `<span class="tag">${m.priceVersion}</span>` : '<span class="dim">—</span>'}</td>
+              <td>${m.enabled ? '<span class="pill ok">已启用</span>' : '<span class="pill muted">未启用</span>'}</td>
+              <td class="r" style="white-space:nowrap">
+                ${m.price
+                  ? `<button class="btn sm" data-action="open-price" data-id="${m.id}">编辑价目表</button>
+                     <button class="btn sm" data-action="toggle-model" data-id="${m.id}">${m.enabled ? '停用' : '启用'}</button>`
+                  : `<button class="btn sm" data-action="open-price" data-id="${m.id}">录入价目表</button>
+                     <button class="btn sm" data-action="toggle-model" data-id="${m.id}">启用</button>`}
+              </td>
+            </tr>`).join('')}
+          </tbody>
+        </table>
+      </div>
+      <div class="note" style="margin-top:12px">
+        <span class="ico">${icon('info', 14)}</span>
+        <span>价目表为人民币口径、版本化保存；改价只影响保存之后的新调用，历史明细按调用时点的单价快照保留，可逐笔复算。〈验收 A-3〉</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <div><h2>价目表版本</h2><div class="desc">每次改价保存为新版本，版本号与来源日期随明细留存</div></div>
+        <div class="right"><span class="pill plain no-dot">当前生效：v2026-12-01</span></div>
+      </div>
+      <div class="table-wrap">
+        <table class="tb">
+          <thead><tr><th>版本</th><th>生效时间</th><th>来源 / 依据</th><th>录入人</th><th class="r">模型数</th><th>说明</th></tr></thead>
+          <tbody>
+            ${priceVersions.map(v => `<tr>
+              <td class="strong mono" style="font-size:11.5px">${v.v}</td>
+              <td>${v.at}</td><td class="dim">${v.source}</td><td>${v.by}</td>
+              <td class="r">${v.count}</td><td class="dim">${v.note}</td>
+            </tr>`).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>`;
+}
+
+/* ============================================================
+   P3 虚拟密钥
+   ============================================================ */
+function pageP3(){
+  const list = keys.filter(k => state.p3status === 'all' || k.status === state.p3status);
+  const counts = {
+    active: keys.filter(k => k.status === 'active').length,
+    revoked: keys.filter(k => k.status === 'revoked').length,
+    expired: keys.filter(k => k.status === 'expired').length,
+  };
+  const month = monthCalls();
+  const keySpent = k => k.status === 'expired' ? 0 : sumCost(month.filter(c => c.keyAlias === k.alias && c.status === 'success'));
+  const lastUsed = k => {
+    if (k.status === 'expired') return '2026-11-28 17:12';
+    const c = calls.find(x => x.keyAlias === k.alias);
+    return c ? dtStr(c.ts) : '—';
+  };
+  const statusMap = {active:'<span class="pill ok">生效中</span>', revoked:'<span class="pill bad">已吊销</span>', expired:'<span class="pill muted">已过期</span>'};
+  return `
+  <div class="page">
+    <div class="banner-demo"><span><b>内部验证 demo</b> · 吊销立即生效，在途请求不中断；完整密钥只在创建成功后展示一次</span>
+      <a class="link" data-action="nav" data-page="P8">范围说明 →</a></div>
+
+    <div class="card tight" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+      <div class="seg">
+        ${[['all','全部'],['active','生效中'],['revoked','已吊销'],['expired','已过期']].map(([v, t]) =>
+          `<button class="${state.p3status === v ? 'on' : ''}" data-action="p3-status" data-status="${v}">${t} ${v === 'all' ? keys.length : counts[v]}</button>`).join('')}
+      </div>
+      <span style="font-size:11.5px;color:#8A9994">共 ${keys.length} 把密钥 · 一人一把，可限定 1～2 个模型</span>
+      <button class="btn primary" style="margin-left:auto" data-action="open-key">${icon('plus', 14)} 签发密钥</button>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <div><h2>密钥列表</h2><div class="desc">本月已用 = 该密钥本月成功调用的成本合计；预算为月预算</div></div>
+        <div class="right"><span class="pill plain no-dot">密钥本体不在列表展示</span></div>
+      </div>
+      <div class="table-wrap">
+        <table class="tb">
+          <thead><tr>
+            <th>密钥别名</th><th>所属成员 · 部门</th><th>可用模型</th><th>有效期</th>
+            <th style="min-width:190px">本月已用 / 预算</th><th>状态</th><th>最近使用</th><th class="r">操作</th>
+          </tr></thead>
+          <tbody>
+            ${list.map(k => {
+              const m = members.find(x => x.id === k.memberId);
+              const spent = keySpent(k);
+              const budget = k.budget || (memberBudgets.find(b => b.memberId === k.memberId) || {}).budget || 0;
+              return `<tr>
+                <td><span class="strong mono" style="font-size:11.5px">${k.alias}</span><br><span class="dim" style="font-size:10.5px">sk-demo-••••${k.id.slice(-4)}</span></td>
+                <td>${m.name} · <span class="dim">${m.dept}</span></td>
+                <td>${k.models.map(x => `<span class="tag" style="margin-right:3px">${x}</span>`).join('')}</td>
+                <td class="dim">${k.created} 至 ${k.expires}</td>
+                <td>${meter(spent, budget, 80)}<div style="font-size:10.5px;color:#8A9994;margin-top:2px">${money(spent)} / ${money(budget)}</div></td>
+                <td>${statusMap[k.status]}${k.status === 'revoked' ? '<div style="font-size:10px;color:#8A9994;margin-top:2px">2026-12-23 18:02 吊销</div>' : ''}</td>
+                <td class="dim">${lastUsed(k)}</td>
+                <td class="r">${k.status === 'active'
+                  ? `<button class="btn sm danger" data-action="revoke-key" data-id="${k.id}">吊销</button>`
+                  : '<span class="dim" style="font-size:11.5px">—</span>'}</td>
+              </tr>`;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+      <div class="note" style="margin-top:12px">
+        <span class="ico">${icon('info', 14)}</span>
+        <span>吊销后新请求立即被拒（401），在途请求不中断；被拒记录可在 <a class="link" data-action="nav" data-page="P6">调用明细</a> 中按状态筛出。〈验收 B-1〉</span>
+      </div>
+    </div>
+  </div>`;
+}
+
+/* ============================================================
+   P4 组织与成员
+   ============================================================ */
+function pageP4(){
+  const month = monthCalls();
+  const dept = state.p4dept;
+  const list = members.filter(m => m.dept === dept);
+  const deptCost = name => sumCost(month.filter(c => c.dept === name && c.status === 'success'));
+  const stats = m => {
+    const sub = month.filter(c => c.memberId === m.id);
+    return {count:sub.length, cost:sumCost(sub.filter(c => c.status === 'success'))};
+  };
+  return `
+  <div class="page">
+    <div class="banner-demo"><span><b>内部验证 demo</b> · 手工新增部门 / 成员（不做批量导入）；调岗只影响后续调用</span>
+      <a class="link" data-action="nav" data-page="P8">范围说明 →</a></div>
+
+    <div style="display:grid;grid-template-columns:280px 1fr;gap:16px" class="p4-layout">
+      <div class="card" style="padding:16px">
+        <div class="card-head" style="margin-bottom:10px">
+          <div><h2>部门</h2><div class="desc">${departments.length} 个部门 · ${members.length} 名成员</div></div>
+          <div class="right"><button class="btn sm" data-action="open-dept">${icon('plus', 12)} 新增</button></div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:2px">
+          ${departments.map(d => {
+            const n = members.filter(m => m.dept === d).length;
+            return `<button class="nav-item ${d === dept ? 'active' : ''}" style="color:${d === dept ? '#fff' : '#394743'};background:${d === dept ? '#2B4A78' : 'transparent'};padding:9px 10px"
+              data-action="p4-dept" data-dept="${d}">
+              ${icon('users')}<span>${d}</span>
+              <span style="margin-left:auto;font-size:10.5px;opacity:.75">${n} 人 · ${money(deptCost(d))}</span>
+            </button>`;
+          }).join('')}
+        </div>
+        <div class="note" style="margin-top:14px;font-size:11px">
+          <span class="ico">${icon('info', 13)}</span>
+          <span>归因优先级：密钥绑定关系 &gt; 请求标签 &gt; 成员默认部门 &gt; 全局。</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div><h2>${dept} · 成员</h2><div class="desc">本月花费按成员归因；成员调岗后历史账目仍记在原部门</div></div>
+          <div class="right"><button class="btn primary" data-action="open-member">${icon('plus', 14)} 新增成员</button></div>
+        </div>
+        <div class="table-wrap">
+          <table class="tb">
+            <thead><tr><th>姓名</th><th>角色</th><th>部门</th><th>虚拟密钥</th><th>密钥状态</th><th class="r">本月调用</th><th class="r">本月花费</th><th class="r">操作</th></tr></thead>
+            <tbody>
+              ${list.map(m => {
+                const k = keys.find(x => x.memberId === m.id);
+                const s = stats(m);
+                const ks = k ? (k.status === 'active' ? '<span class="pill ok">生效中</span>' : (k.status === 'revoked' ? '<span class="pill bad">已吊销</span>' : '<span class="pill muted">已过期</span>')) : '<span class="dim">未签发</span>';
+                return `<tr>
+                  <td class="strong">${m.name}</td>
+                  <td>${m.role === '成员' ? '<span class="dim">成员</span>' : `<span class="tag">${m.role}</span>`}</td>
+                  <td>${m.dept}</td>
+                  <td class="mono" style="font-size:11.5px">${k ? k.alias : '—'}</td>
+                  <td>${ks}</td>
+                  <td class="r">${num(s.count)}</td>
+                  <td class="r">${money(s.cost)}</td>
+                  <td class="r"><button class="btn sm" data-action="open-transfer" data-id="${m.id}">调岗</button></td>
+                </tr>`;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+        <div class="note" style="margin-top:12px">
+          <span class="ico">${icon('info', 14)}</span>
+          <span>调岗弹窗会提示「只影响后续调用」；历史明细保留调用时点的部门快照，用于 B-3 对账。</span>
+        </div>
+      </div>
+    </div>
+  </div>`;
+}
+
+/* ============================================================
+   P5 预算与限额
+   ============================================================ */
+function pageP5(){
+  const isDept = state.role === 'dept';
+  const month = monthCalls();
+  const spentOfDept = name => sumCost(month.filter(c => c.dept === name && c.status === 'success'));
+  const deptRows = (isDept ? deptBudgets.filter(d => d.name === ROLES[state.role].dept) : deptBudgets);
+  const memberRows = (isDept ? memberBudgets.filter(b => members.find(m => m.id === b.memberId).dept === ROLES[state.role].dept) : memberBudgets);
+  const globalSpent = sumCost(month.filter(c => c.status === 'success'));
+  const reminders = deptRows.filter(d => ratio(spentOfDept(d.name), d.budget) >= d.threshold);
+  const dm = state.demo;
+  const demoRejected = dm.lastRejectedId ? calls.find(c => c.id === dm.lastRejectedId) : null;
+  const demoOk = dm.lastSuccessId ? calls.find(c => c.id === dm.lastSuccessId) : null;
+  const stepOn = n => dm.step >= n;
+
+  return `
+  <div class="page">
+    <div class="banner-demo"><span><b>内部验证 demo</b> · 预算按自然月生效；达阈值页面提醒，超限调用返回 429</span>
+      <a class="link" data-action="nav" data-page="P8">范围说明 →</a></div>
+
+    ${isDept ? `<div class="note info"><span class="ico">${icon('info', 14)}</span><span>部门负责人可查看本部门预算与使用情况；调整预算需管理员操作（本期不提供提额申请流）。</span></div>` : ''}
+
+    ${reminders.length ? `<div class="note warn"><span class="ico">${icon('alert', 14)}</span>
+      <span>${reminders.map(d => `<b>${d.name}</b> 本月预算已使用 ${ratio(spentOfDept(d.name), d.budget).toFixed(1)}%，已达提醒阈值（${d.threshold}%）`).join('；')}。同一周期内只提醒一次，不重复推送。〈验收 E-1〉</span>
+    </div>` : ''}
+
+    ${isDept ? '' : `<div class="card" style="display:flex;gap:24px;align-items:center;flex-wrap:wrap">
+      <div>
+        <div style="font-size:11.5px;color:#6C7B76">全局月预算（${'自然月 · 2026-12-01 起'}）</div>
+        <div style="font-size:26px;font-weight:600;letter-spacing:-.01em;margin-top:2px">${money(globalBudget)}</div>
+      </div>
+      <div style="min-width:220px;flex:1">
+        ${meter(globalSpent, globalBudget, 80)}
+        <div style="font-size:11.5px;color:#6C7B76;margin-top:5px">已用 ${money(globalSpent)} · 剩余 ${money(Math.max(0, globalBudget - globalSpent))}</div>
+      </div>
+      <button class="btn" data-action="adjust-budget" data-kind="global" data-name="全局">调整全局预算</button>
+    </div>`}
+
+    <div class="card">
+      <div class="card-head">
+        <div><h2>部门预算</h2><div class="desc">进度条上的竖线为提醒阈值（默认 80%）；超限后该部门调用被拒</div></div>
+        <div class="right"><span class="pill plain no-dot">周期：自然月</span></div>
+      </div>
+      <div class="table-wrap">
+        <table class="tb">
+          <thead><tr><th>部门</th><th class="r">月预算</th><th class="r">已用</th><th class="r">剩余</th><th style="min-width:170px">使用率</th><th class="r">提醒阈值</th><th>提醒状态</th><th class="r">操作</th></tr></thead>
+          <tbody>
+            ${deptRows.map(d => {
+              const spent = spentOfDept(d.name);
+              const over = spent > d.budget;
+              const warned = ratio(spent, d.budget) >= d.threshold;
+              return `<tr>
+                <td class="strong">${d.name}</td>
+                <td class="r">${money(d.budget)}</td>
+                <td class="r">${money(spent)}</td>
+                <td class="r" style="color:${over ? '#AE2A1E' : 'inherit'}">${over ? '−' + money(spent - d.budget) : money(d.budget - spent)}</td>
+                <td>${meter(spent, d.budget, d.threshold)}</td>
+                <td class="r">${d.threshold}%</td>
+                <td>${over ? '<span class="pill bad">已超预算 · 拦截中</span>' : (warned ? '<span class="pill warn">已提醒（本期一次）</span>' : '<span class="pill muted">未触发</span>')}</td>
+                <td class="r"><button class="btn sm" data-action="adjust-budget" data-kind="dept" data-name="${d.name}" ${isDept ? 'disabled title="仅管理员可调整预算"' : ''}>调整</button></td>
+              </tr>`;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    ${isDept ? '' : `<div class="card">
+      <div class="card-head">
+        <div><h2>预算拦截演示</h2><div class="desc">流程 3 · 把研发部预算调到低于已花费 → 下一次调用被 429 拦截 → 上调后立即恢复</div></div>
+        <div class="right"><span class="pill ${dm.step >= 4 ? 'ok' : 'plain'} no-dot">步骤 ${Math.min(dm.step, 4)} / 4</span></div>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:0;border:1px solid var(--line);border-radius:8px;overflow:hidden">
+        <div class="mini-row" style="grid-template-columns:26px 1fr auto;padding:11px 13px;background:${stepOn(1) ? '#FAFCFB' : '#fff'}">
+          <span class="tag" style="text-align:center">1</span>
+          <span><b>把研发部预算调到低于已花费</b><br><span style="color:#6C7B76;font-size:11.5px">系统随即判定超预算，下一次请求在转发前被拒。</span></span>
+          <button class="btn sm ${dm.step === 0 ? 'primary' : ''}" data-action="demo-lower" ${dm.step > 0 ? 'disabled' : ''}>调低预算</button>
+        </div>
+        <div class="mini-row" style="grid-template-columns:26px 1fr auto;padding:11px 13px">
+          <span class="tag" style="text-align:center">2</span>
+          <span><b>模拟一次研发部成员调用</b><br><span style="color:#6C7B76;font-size:11.5px">客户端收到 429 与中文原因；拒绝在转发前完成，不消耗 token。</span></span>
+          <button class="btn sm ${dm.step === 1 ? 'primary' : ''}" data-action="demo-call" ${dm.step !== 1 ? 'disabled' : ''}>发起调用</button>
+        </div>
+        <div class="mini-row" style="grid-template-columns:26px 1fr auto;padding:11px 13px">
+          <span class="tag" style="text-align:center">3</span>
+          <span><b>查看客户端收到的 429 响应体</b><br><span style="color:#6C7B76;font-size:11.5px">含状态码、通用错误码、中文原因与请求 ID；不展示规则细节。</span></span>
+          <button class="btn sm" data-action="demo-429" ${demoRejected ? '' : 'disabled'}>查看响应</button>
+        </div>
+        <div class="mini-row" style="grid-template-columns:26px 1fr auto;padding:11px 13px">
+          <span class="tag" style="text-align:center">4</span>
+          <span><b>上调预算并再次调用</b><br><span style="color:#6C7B76;font-size:11.5px">提额后自动恢复，无需重启网关。</span></span>
+          <button class="btn sm ${dm.step === 2 ? 'primary' : ''}" data-action="demo-restore" ${dm.step !== 2 ? 'disabled' : ''}>恢复预算</button>
+        </div>
+      </div>
+      ${demoRejected ? `<div class="note danger" style="margin-top:12px"><span class="ico">${icon('alert', 14)}</span>
+        <span>调用被拒：<b>429 预算超限</b> · 请求 ID <span class="code-inline">${demoRejected.id}</span> · 记录已写入明细，可在 <a class="link" data-action="nav" data-page="P6">P6 调用明细</a> 查看。〈验收 E-2 / C-2〉</span></div>` : ''}
+      ${demoOk ? `<div class="note" style="margin-top:12px"><span class="ico">${icon('check', 14)}</span>
+        <span>恢复后调用成功：请求 ID <span class="code-inline">${demoOk.id}</span> · 成本 ${money(demoOk.cost)}（正常记账）。</span></div>` : ''}
+      <div class="note" style="margin-top:12px"><span class="ico">${icon('info', 14)}</span>
+        <span>本期不做预扣与超发补偿：demo 规模下并发极低，超发按实际金额记账并在报表体现。</span></div>
+    </div>`}
+
+    <div class="card">
+      <div class="card-head">
+        <div><h2>成员预算</h2><div class="desc">成员月预算独立于部门预算；部门预算仍为总闸</div></div>
+        <div class="right"><span class="pill plain no-dot">${memberRows.length} 名成员</span></div>
+      </div>
+      <div class="table-wrap">
+        <table class="tb">
+          <thead><tr><th>成员</th><th>部门</th><th class="r">月预算</th><th class="r">已用</th><th style="min-width:170px">使用率</th><th>提醒</th><th class="r">操作</th></tr></thead>
+          <tbody>
+            ${memberRows.map(b => {
+              const m = members.find(x => x.id === b.memberId);
+              const spent = sumCost(month.filter(c => c.memberId === b.memberId && c.status === 'success'));
+              const warned = ratio(spent, b.budget) >= b.threshold;
+              return `<tr>
+                <td class="strong">${m.name}</td><td class="dim">${m.dept}</td>
+                <td class="r">${money(b.budget)}</td><td class="r">${money(spent)}</td>
+                <td>${meter(spent, b.budget, b.threshold)}</td>
+                <td>${warned ? '<span class="pill warn">已提醒</span>' : '<span class="pill muted">未触发</span>'}</td>
+                <td class="r"><button class="btn sm" data-action="adjust-budget" data-kind="member" data-name="${b.memberId}" ${isDept ? 'disabled title="仅管理员可调整预算"' : ''}>调整</button></td>
+              </tr>`;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>`;
+}
+
+/* ============================================================
+   P6 调用明细
+   ============================================================ */
+const P6_PAGE_SIZE = 20;
+function p6Filtered(){
+  const f = state.p6;
+  let list = roleCalls().filter(c => inRange(c.ts, f.range));
+  if (f.dept !== 'all') list = list.filter(c => c.dept === f.dept);
+  if (f.member !== 'all') list = list.filter(c => c.memberId === f.member);
+  if (f.model !== 'all') list = list.filter(c => c.modelId === f.model);
+  if (f.status !== 'all'){
+    if (f.status === 'success') list = list.filter(c => c.status === 'success');
+    else if (f.status === 'estimated') list = list.filter(c => c.source === 'estimated');
+    else if (f.status === 'rejected') list = list.filter(c => c.status === 'rejected');
+    else if (f.status === 'masked') list = list.filter(c => c.dlpAction === 'mask');
+    else if (f.status === 'alert') list = list.filter(c => c.dlpAction === 'alert');
+    else list = list.filter(c => c.reason === f.status);
+  }
+  if (f.q.trim()){
+    const q = f.q.trim().toLowerCase();
+    list = list.filter(c => c.id.toLowerCase().includes(q) || c.member.includes(q) || c.modelId.toLowerCase().includes(q));
+  }
+  return list;
+}
+function pageP6(){
+  const f = state.p6;
+  const isDept = state.role === 'dept';
+  const list = p6Filtered();
+  const a = agg(list);
+  const totalPages = Math.max(1, Math.ceil(list.length / P6_PAGE_SIZE));
+  const page = Math.min(Math.max(1, f.page), totalPages);
+  const rows = list.slice((page - 1) * P6_PAGE_SIZE, page * P6_PAGE_SIZE);
+  const scopeDept = ROLES[state.role].dept;
+  const memberOptions = members.filter(m => (!scopeDept || m.dept === scopeDept) && (f.dept === 'all' || m.dept === f.dept));
+  return `
+  <div class="page">
+    <div class="banner-demo"><span><b>内部验证 demo</b> · 明细是报表的地基；状态区分「成功 / 被拒 / 估算」</span>
+      <a class="link" data-action="nav" data-page="P8">计量口径 →</a></div>
+
+    <div class="card tight">
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+        <div class="seg">
+          ${['today','7d','month'].map(r => `<button class="${f.range === r ? 'on' : ''}" data-action="p6-range" data-range="${r}">${{today:'今日','7d':'近 7 天',month:'本月'}[r]}</button>`).join('')}
+        </div>
+        <div class="field"><label>部门</label>
+          <select data-filter="p6-dept" ${isDept ? 'disabled' : ''}>
+            ${isDept ? `<option>${ROLES[state.role].dept}</option>` : `<option value="all">全部</option>` + departments.map(d => `<option value="${d}" ${f.dept === d ? 'selected' : ''}>${d}</option>`).join('')}
+          </select>
+        </div>
+        <div class="field"><label>成员</label>
+          <select data-filter="p6-member">
+            <option value="all">全部</option>
+            ${memberOptions.map(m => `<option value="${m.id}" ${f.member === m.id ? 'selected' : ''}>${m.name}</option>`).join('')}
+          </select>
+        </div>
+        <div class="field"><label>模型</label>
+          <select data-filter="p6-model">
+            <option value="all">全部</option>
+            ${models.filter(m => m.enabled).map(m => `<option value="${m.id}" ${f.model === m.id ? 'selected' : ''}>${m.alias}</option>`).join('')}
+          </select>
+        </div>
+        <div class="field"><label>状态</label>
+          <select data-filter="p6-status">
+            ${[['all','全部'],['success','成功'],['rejected','被拒（全部）'],['budget','被拒 · 超预算'],['dlp','被拒 · 命中敏感信息'],['model','被拒 · 模型未授权'],['key','被拒 · 密钥无效'],['masked','已打码放行'],['alert','命中告警'],['estimated','估算标记']]
+              .map(([v, t]) => `<option value="${v}" ${f.status === v ? 'selected' : ''}>${t}</option>`).join('')}
+          </select>
+        </div>
+        <div class="field"><input type="text" id="p6-q" data-filter="p6-q" placeholder="搜索请求 ID / 成员 / 模型" value="${esc(f.q)}"></div>
+        <button class="btn" data-action="p6-reset">重置</button>
+        <button class="btn primary" style="margin-left:auto" data-action="export-calls">${icon('download', 14)} 导出 CSV</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <div><h2>调用明细</h2><div class="desc">共 ${num(list.length)} 条 · 成本合计 ${money(a.cost)} · 被拒 ${num(a.rejected)} 条 · 估算 ${num(a.estimated)} 条</div></div>
+        <div class="right"><span class="pill plain no-dot">金额 4 位小数 · token 千分位</span></div>
+      </div>
+      <div class="table-wrap">
+        <table class="tb" style="min-width:1260px">
+          <thead><tr>
+            <th>时间</th><th>成员</th><th>部门</th><th>模型</th><th>供应商</th>
+            <th class="r">输入</th><th class="r">输出</th><th class="r">缓存</th><th class="r">成本</th>
+            <th>内容检测</th><th>计量</th><th>状态</th><th>耗时</th><th>请求 ID</th>
+          </tr></thead>
+          <tbody>
+            ${rows.map(c => `<tr class="clickable" data-action="open-call" data-id="${c.id}">
+              <td class="mono" style="font-size:11.5px">${dtStr(c.ts)}</td>
+              <td>${c.member}</td>
+              <td class="dim">${c.dept}</td>
+              <td class="mono" style="font-size:11.5px">${c.modelId}</td>
+              <td class="dim">${c.vendor}</td>
+              <td class="r">${c.status === 'success' ? num(c.input) : '<span class="dim">—</span>'}</td>
+              <td class="r">${c.status === 'success' ? num(c.output) : '<span class="dim">—</span>'}</td>
+              <td class="r">${c.status === 'success' ? num(c.cache) : '<span class="dim">—</span>'}</td>
+              <td class="r strong">${money(c.cost)}</td>
+              <td>${dlpCell(c)}</td>
+              <td>${c.status === 'rejected' ? '<span class="dim">—</span>' : (c.source === 'estimated' ? '<span class="tag est">估算</span>' : '<span class="tag">usage</span>')}</td>
+              <td>${statusPill(c)}</td>
+              <td class="r dim">${c.status === 'success' ? num(c.latency) + ' ms' : '<span class="dim">—</span>'}</td>
+              <td class="mono dim" style="font-size:11px">${c.id}</td>
+            </tr>`).join('') || `<tr><td colspan="14" style="text-align:center;padding:34px;color:#8A9994">没有符合条件的调用记录，请调整筛选条件。</td></tr>`}
+          </tbody>
+        </table>
+      </div>
+      <div class="tb-foot">
+        <span>第 ${page} / ${totalPages} 页 · 每页 ${P6_PAGE_SIZE} 条</span>
+        <span class="dot"></span>
+        <span>点击任意行查看单条详情（含价目表版本与成本计算式）</span>
+        <div class="pager">
+          <button class="btn sm" data-action="p6-page" data-page="${page - 1}" ${page <= 1 ? 'disabled' : ''}>上一页</button>
+          <button class="btn sm" data-action="p6-page" data-page="${page + 1}" ${page >= totalPages ? 'disabled' : ''}>下一页</button>
+        </div>
+      </div>
+    </div>
+  </div>`;
+}
+
+/* ============================================================
+   P7 归因报表
+   ============================================================ */
+function p7List(){
+  const f = state.p7;
+  let list = roleCalls();
+  if (f.range === 'custom'){
+    const from = f.from || '2026-12-01', to = f.to || TODAY_KEY;
+    list = list.filter(c => { const k = dateStr(c.ts); return k >= from && k <= to; });
+  } else {
+    list = list.filter(c => inRange(c.ts, f.range));
+  }
+  return list;
+}
+function pageP7(){
+  const f = state.p7;
+  const isDept = state.role === 'dept';
+  const list = p7List();
+  const total = agg(list);
+  let rows = [];
+  if (f.dim === 'dept'){
+    rows = departments.map(name => {
+      const sub = list.filter(c => c.dept === name);
+      const a = agg(sub);
+      return {key:name, name, sub:'—', count:a.count, input:a.input, output:a.output, cache:a.cache, cost:a.cost, dept:name};
+    }).filter(r => r.count > 0).sort((x, y) => y.cost - x.cost);
+  } else if (f.dim === 'member'){
+    rows = groupAgg(list, c => c.memberId).map(g => {
+      const m = members.find(x => x.id === g.key);
+      return {key:g.key, name:m.name, sub:m.dept, count:g.count, input:g.input, output:g.output, cache:g.cache, cost:g.cost, dept:m.dept};
+    }).sort((x, y) => y.cost - x.cost);
+  } else {
+    rows = groupAgg(list, c => c.modelId).map(g => {
+      const m = models.find(x => x.id === g.key);
+      return {key:g.key, name:m.alias, sub:m.vendor, count:g.count, input:g.input, output:g.output, cache:g.cache, cost:g.cost, dept:'all'};
+    }).sort((x, y) => y.cost - x.cost);
+  }
+  const sumRows = rows.reduce((s, r) => s + r.cost, 0);
+  const diff = total.cost - sumRows;
+  const dimName = {dept:'按部门', member:'按成员', model:'按模型'}[f.dim];
+  const rangeText = f.range === 'custom' ? `${f.from} 至 ${f.to}` : ({today:'今日（2026-12-23）', '7d':'近 7 天（2026-12-17 至 2026-12-23）', month:'本月（2026-12-01 至 2026-12-23）'}[f.range]);
+  return `
+  <div class="page">
+    <div class="banner-demo"><span><b>内部验证 demo</b> · 报表金额与调用明细汇总一致，误差为 0；每行可下钻到明细</span>
+      <a class="link" data-action="nav" data-page="P8">口径与边界说明 →</a></div>
+
+    <div class="card tight" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+      <div class="seg">
+        ${[['dept','按部门'],['member','按成员'],['model','按模型']].map(([v, t]) => `<button class="${f.dim === v ? 'on' : ''}" data-action="p7-dim" data-dim="${v}">${t}</button>`).join('')}
+      </div>
+      <div class="seg">
+        ${[['month','本月'],['7d','近 7 天'],['today','今日'],['custom','自定义']].map(([v, t]) => `<button class="${f.range === v ? 'on' : ''}" data-action="p7-range" data-range="${v}">${t}</button>`).join('')}
+      </div>
+      ${f.range === 'custom' ? `<div class="field"><label>从</label><input type="date" data-filter="p7-from" value="${f.from}"><label>至</label><input type="date" data-filter="p7-to" value="${f.to}"></div>` : ''}
+      ${isDept ? '<span class="pill info">部门负责人视角：仅本部门</span>' : ''}
+      <button class="btn" style="margin-left:auto" data-action="export-report">${icon('download', 14)} 导出 Excel</button>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <div><h2>${dimName}汇总</h2><div class="desc">${rangeText} · 成本口径：Σ(各类 token × 价目表单价)，按调用时点快照计算</div></div>
+        <div class="right"><span class="pill plain no-dot">受管调用量 ${num(total.count)} 次</span></div>
+      </div>
+
+      <div class="stats" style="grid-template-columns:repeat(4,1fr);margin-bottom:14px">
+        <div class="stat"><span class="k">受管调用量</span><span class="v">${num(total.count)}<small>次</small></span><span class="s">成功 ${num(total.success)} · 被拒 ${num(total.rejected)}</span></div>
+        <div class="stat"><span class="k">受管 token</span><span class="v">${num(total.input + total.output + total.cache)}</span><span class="s">输入 ${num(total.input)} · 输出 ${num(total.output)} · 缓存 ${num(total.cache)}</span></div>
+        <div class="stat accent"><span class="k">受管成本</span><span class="v">${money(total.cost)}</span><span class="s">人民币 · 保留 4 位小数</span></div>
+        <div class="stat"><span class="k">估算明细</span><span class="v">${num(total.estimated)}<small>条</small></span><span class="s">上游未返回 usage，已按估算计入</span></div>
+      </div>
+
+      <div class="table-wrap">
+        <table class="tb">
+          <thead><tr>
+            <th>${f.dim === 'dept' ? '部门' : (f.dim === 'member' ? '成员' : '模型')}</th>
+            ${f.dim === 'dept' ? '' : `<th>${f.dim === 'member' ? '部门' : '供应商'}</th>`}
+            <th class="r">受管调用量</th><th class="r">输入 token</th><th class="r">输出 token</th><th class="r">缓存 token</th><th class="r">受管成本</th><th class="r">占受管成本</th>
+          </tr></thead>
+          <tbody>
+            ${rows.map(r => `<tr class="clickable" data-action="p7-drill" data-key="${r.key}">
+              <td class="strong">${r.name}</td>${f.dim === 'dept' ? '' : `<td class="dim">${r.sub}</td>`}
+              <td class="r">${num(r.count)}</td><td class="r">${num(r.input)}</td><td class="r">${num(r.output)}</td><td class="r">${num(r.cache)}</td>
+              <td class="r strong">${money(r.cost)}</td>
+              <td class="r">${ratio(r.cost, total.cost).toFixed(1)}%</td>
+            </tr>`).join('') || `<tr><td colspan="8" style="text-align:center;padding:32px;color:#8A9994">暂无可汇总数据。</td></tr>`}
+          </tbody>
+          <tfoot>
+            <tr style="background:#F7F9F8;font-weight:600">
+              <td>合计</td>${f.dim === 'dept' ? '' : '<td></td>'}
+              <td class="r">${num(total.count)}</td><td class="r">${num(total.input)}</td><td class="r">${num(total.output)}</td><td class="r">${num(total.cache)}</td>
+              <td class="r">${money(total.cost)}</td><td class="r">100.0%</td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+
+      <div class="grid-2" style="margin-top:14px">
+        <div class="note"><span class="ico">${icon('check', 14)}</span>
+          <span>对账：报表合计 <b>${money(total.cost)}</b> = 明细汇总（${num(total.count)} 条）<b>${money(sumRows)}</b>，误差 <b>${money(Math.abs(diff))}</b>。〈验收 G-1〉</span>
+        </div>
+        <div class="note info"><span class="ico">${icon('info', 14)}</span>
+          <span>脚注（导出文件同附）：单价来自价目表 <b>v2026-12-01</b>（来源日期 2026-12-01）；历史账目按调用时点单价快照计算，改价不追溯。〈验收 G-2〉</span>
+        </div>
+      </div>
+    </div>
+  </div>`;
+}
+
+/* ============================================================
+   P8 口径与边界说明
+   ============================================================ */
+function pageP8(){
+  return `
+  <div class="page">
+    <div class="banner-demo"><span><b>内部验证 demo</b> · 本页为静态说明，用于对齐范围与口径</span>
+      <span style="margin-left:auto;color:#8A6A32">不涉及任何配置或开关</span></div>
+
+    <div class="card doc-sec">
+      <h3>${icon('info', 16)} 一、本期范围：只做路由接入</h3>
+      <p>本期交付物是<b>内部验证 demo</b>，通过标准只有一条：核心链路「虚拟密钥 → 路由调用 → 计量记账 → 预算拦截 → 归因报表」跑通，且账目对得上。</p>
+      <ul>
+        <li><b>唯一接入形态是路由接入</b>：客户端把 baseURL 指向网关地址，并携带签发的虚拟密钥；管理台不提供其它接入形态的配置入口。</li>
+        <li>能观测到的只有<b>经过网关的调用</b>；不经过网关的直连流量，本期不可观测。</li>
+        <li>必做链路：多厂商接入、模型别名、价目表与成本、密钥签发与吊销、模型授权、拒绝错误码（401 / 403 / 429）、调用明细、计量与估算标记、五维归因、明细导出、成员与部门预算、超预算拦截、部门与成员成本汇总。</li>
+        <li>可演示、不阻塞：仅监测模式、文本内容检测与告警、结算单导出、报表模板、实时速率面板。</li>
+        <li><b>v0.2 变更</b>：按使用者 2026-12-23 指令，内容防泄漏（DLP）由「可演示」提升为<b>本期必做</b>，新增 P9 策略、P10 命中事件、P11 名单治理三个页面。</li>
+      </ul>
+    </div>
+
+    <div class="card doc-sec">
+      <h3>${icon('chart', 16)} 二、口径说明：为什么没有「管住了多少」这类比率</h3>
+      <p>本期所有页面、报表与导出文件，只输出<b>受管调用量</b>与<b>受管成本</b>。不提供任何以「企业全部 AI 调用量」为分母的比率（含「管住了多少」类指标），原因是：</p>
+      <ul>
+        <li>本期没有采集绕过网关的直连流量，<b>分母不可得</b>；用估算值充当分母即为臆造数据。</li>
+        <li>一旦出现这类比率，会被误读为「全公司的调用都已接入」，与本期真实能力不符。</li>
+        <li>前端不预留占位数字，导出文件与接口响应中也不包含此类字段。</li>
+      </ul>
+      <div class="quote">被追问「管住了多少」时的标准回答：<br>“本期覆盖范围为已完成接入的客户端与应用，该范围内调用 100% 受管；接入范围外的直连流量不可见，需第二期具备相应网络层能力后才能量化。”</div>
+      <p style="color:#6C7B76">允许输出的指标：受管调用量（次）、受管 token（输入 / 输出 / 缓存分列）、受管成本、受影响成员数 / 部门数、拦截次数、告警次数、规则命中次数与确认误报次数（均以次/条计，不输出比率）。</p>
+    </div>
+
+    <div class="card doc-sec">
+      <h3>${icon('list', 16)} 三、数据如何计量</h3>
+      <table class="rule-table">
+        <thead><tr><th style="width:150px">项</th><th>口径</th></tr></thead>
+        <tbody>
+          <tr><td>token 来源</td><td>优先取上游响应中的 usage（prompt_tokens / completion_tokens）；缺失时用本地 tokenizer 估算，并标记 <span class="tag est">估算</span>。</td></tr>
+          <tr><td>缓存 token</td><td>命中缓存的输入 token 与写入缓存的 token <b>单独成列</b>，不计入普通输入，按缓存单价计费。</td></tr>
+          <tr><td>成本公式</td><td>成本 = Σ（各类 token ÷ 1000 × 对应单价）× 折扣系数；单价来自版本化人民币价目表，每笔明细保存单价快照与版本号。</td></tr>
+          <tr><td>改价</td><td>改价保存为新版本，<b>只影响之后的新调用</b>；历史账目按调用时点单价保留，可逐笔复算。</td></tr>
+          <tr><td>重试</td><td>重试成功的多次上游调用，成本全部计入（真实发生），明细标注尝试次数。</td></tr>
+          <tr><td>拒绝</td><td>拒绝在转发前完成，不消耗 token、不计成本；明细记录状态、错误码、中文原因与请求 ID，不展示规则细节。</td></tr>
+          <tr><td>归因</td><td>优先级：密钥绑定关系 &gt; 请求标签 &gt; 成员默认部门 &gt; 全局；成员调岗只影响后续调用，历史账目留在原部门。</td></tr>
+          <tr><td>不可计量</td><td>上游不返回 usage 且无 tokenizer 的模型标注「不可计量」，不参与成本分摊，计入「未归集」。</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="card doc-sec">
+      <h3>${icon('lock', 16)} 四、demo 限制与本期不包含</h3>
+      <ul>
+        <li><b>不做交互，仅文字说明</b>：多租户隔离、高可用（多副本）、SSO / 统一身份、离线部署与许可证、开放 API 与 Webhook、syslog 外送。</li>
+        <li><b>不建页面</b>：审计页、策略灰度 / 仅监测开关、模型状态监控、系统集成配置页。</li>
+        <li><b>口径冲突说明</b>：需求清单 v0.3 12.2 曾把「DLP 事件页」列为不建页面，与使用者本期「DLP 必须做」的指令冲突；v0.2 按使用者指令实现 P9–P11，需求侧需在下一版同步修订该条。</li>
+        <li>规模基线：≤10 人试用、日调用千级；不做高并发压测，不做预扣与超发补偿。</li>
+        <li>demo 数据为 5,200 条测试调用，金额量级较小，用于验证账目精度（保留 4 位小数）与链路正确性。</li>
+        <li>金额统一人民币、保留 4 位小数；token 千分位显示；所有页面均标注「内部验证 demo」。</li>
+      </ul>
+    </div>
+
+    <div class="card doc-sec">
+      <h3>${icon('shield', 16)} 五、内容防泄漏（DLP）的边界</h3>
+      <p>DLP 只做<b>文本</b>检测，覆盖用户提示词（入向）与模型回复（出向）两个方向；命中后按规则配置的动作执行，并一定留下事件。</p>
+      <table class="rule-table">
+        <thead><tr><th style="width:150px">项</th><th>本期口径</th></tr></thead>
+        <tbody>
+          <tr><td>规则类型</td><td>身份证号、手机号（批量）、银行卡号（Luhn 校验）、密钥 / 凭证、企业自定义词表、组合规则；支持自定义正则。</td></tr>
+          <tr><td>处置动作</td><td>放行 / 告警 / 打码 / 拒绝，动作配在规则上；默认「告警」以降低误伤（需求 F3）。「拒绝」在转发上游前完成，返回 403 + 通用错误码 + 事件 ID，不返回规则细节。</td></tr>
+          <tr><td>检测方向</td><td>入向（提示词）必做；出向（模型回复）按参考工程补齐，<b>本期仅监测</b>（只告警、不阻断、不改写回复）。需求 v0.3 4.11 将 F2 响应检测列为本期不做，此处为实现差异，待需求侧确认。</td></tr>
+          <tr><td>事件与证据</td><td>每次命中生成事件 ID，保留打码片段、对象、模型、调用编号；事件可回链到调用明细，形成「事件 → 请求」证据链。</td></tr>
+          <tr><td>误报治理</td><td>人工确认后沉淀白名单 / 黑名单，名单可追溯到来源事件与加入原因，带有效期。</td></tr>
+          <tr><td>本期不做</td><td>原文取证查看（需二次授权 + 强制审计，F5）、误报统计与比率看板（F6，比率指标本期限用）、流式响应检测（F7）、附件与图片检测、代码指纹识别。</td></tr>
+          <tr><td>性能与误报</td><td>中文规则有明显误报风险，本期不承诺准确率；演示只用构造样本，不对外宣称检测效果。</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="card doc-sec">
+      <h3>${icon('check', 16)} 六、原型与验收对照</h3>
+      <table class="rule-table">
+        <thead><tr><th style="width:80px">编号</th><th style="width:150px">验收项</th><th>对应页面与操作</th></tr></thead>
+        <tbody>
+          <tr><td>A-1</td><td>统一接入</td><td>P2 模型别名与上游映射；P8 接入说明</td></tr>
+          <tr><td>A-2</td><td>多厂商路由与差异</td><td>P2 三家厂商单价差异；P6 明细区分供应商与模型</td></tr>
+          <tr><td>A-3</td><td>价目表版本</td><td>P2 编辑价目表 → 保存为新版本，历史明细单价不变</td></tr>
+          <tr><td>B-1</td><td>密钥吊销</td><td>P3 吊销（二次确认，提示立即生效）</td></tr>
+          <tr><td>B-2</td><td>越权模型</td><td>P3 密钥限定模型；P6 被拒记录含 403 与中文原因</td></tr>
+          <tr><td>B-3</td><td>组织归因</td><td>P4 成员调岗（只影响后续）；P7 按部门汇总</td></tr>
+          <tr><td>C-2</td><td>拒绝语义</td><td>P5 预算拦截演示；P6 明细抽屉展示 401 / 403 / 429（含 403 dlp_blocked）</td></tr>
+          <tr><td>D-1</td><td>记账完整性</td><td>P6 明细共 5,200 条；P7 报表与明细对账误差 0</td></tr>
+          <tr><td>D-3</td><td>估算标记</td><td>P6 估算标签与筛选；P7 估算明细计数</td></tr>
+          <tr><td>D-4</td><td>口径合规</td><td>P1 / P7 / P8 仅出现受管调用量与受管成本；P9–P11 只用次数与条数，无比率字段</td></tr>
+          <tr><td>D-5</td><td>范围合规</td><td>全局导航无范围外入口；P8 以文字说明本期不包含项</td></tr>
+          <tr><td>E-1</td><td>软提醒</td><td>P5 提醒阈值与「已提醒」状态</td></tr>
+          <tr><td>E-2</td><td>硬限流</td><td>P5 预算拦截演示四步</td></tr>
+          <tr><td>F-1</td><td>敏感命中</td><td>P9 检测试跑：身份证样例命中后按规则动作执行；P10 留下事件记录</td></tr>
+          <tr><td>F-2</td><td>原文保护</td><td>P10 事件只展示打码片段；P9 / P11 无原文查看入口</td></tr>
+          <tr><td>F-3</td><td>误报可控</td><td>P10 处置 → 加入白名单；P11 名单可追溯来源事件与原因</td></tr>
+          <tr><td>G-1</td><td>归因报表</td><td>P7 部门 / 成员 / 模型三维汇总与对账</td></tr>
+          <tr><td>G-2</td><td>分摊可解释</td><td>P6 明细抽屉：归因部门、单价快照、价目表版本、成本计算式</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>`;
+}
+
+/* ============================================================
+   P9 内容防泄漏策略（规则 + 词表 + 检测试跑）
+   ============================================================ */
+function p9Rules(){
+  const f = state.p9;
+  const q = f.q.trim().toLowerCase();
+  return dlpRules.filter(r => {
+    if (f.dir !== 'all' && r.dir !== f.dir) return false;
+    if (!q) return true;
+    return (r.id + r.name + r.kind).toLowerCase().includes(q);
+  });
+}
+function wordSetCard(w){
+  const shown = w.entries.slice(0, 6);
+  return `<div class="wordset">
+    <div class="ws-head">
+      <div style="flex:1;min-width:0">
+        <div class="ws-name">${esc(w.name)}</div>
+        <div class="ws-sub">${esc(w.kind)} · ${w.entries.length} 条词条 · ${w.id}</div>
+      </div>
+      <button class="btn sm" data-action="dlp-word-manage" data-id="${w.id}">管理</button>
+    </div>
+    <div class="chip-row">
+      ${shown.map(x => `<span class="chip">${esc(x)}</span>`).join('')}
+      ${w.entries.length > shown.length ? `<span class="chip" style="border-style:dashed;color:#66727E">+${w.entries.length - shown.length}</span>` : ''}
+    </div>
+  </div>`;
+}
+function pageP9(){
+  const rows = p9Rules();
+  const enabled = dlpRules.filter(r => r.enabled).length;
+  const entries = dlpWordSets.reduce((s, w) => s + w.entries.length, 0);
+  const evs = dlpEvents;
+  return `
+  <div class="page">
+    <div class="banner-demo"><span><b>内部验证 demo</b> · 内容防泄漏（DLP）· 中文规则与词表</span>
+      <span style="color:#8A6A32">动作：放行 / 告警 / 打码 / 拒绝</span>
+      <a class="link" data-action="nav" data-page="P10">查看命中事件 →</a></div>
+
+    <div class="banner-risk">
+      <span class="ico">${icon('alert', 15)}</span>
+      <span><b>范围说明：</b>入向（用户提示词）检测为本期必做；出向（模型回复）检测按参考工程补齐，默认只做「告警 / 仅监测」，不阻断、不改写回复。需求清单 v0.3 4.11 将 F2 响应检测列为本期不做，此处为实现差异，已记入页面清单待需求侧确认（Q-DLP-1）。</span>
+    </div>
+
+    <div class="strip">
+      <div class="si"><span class="k">规则</span><span class="v">${enabled}<small>/ ${dlpRules.length} 条启用</small></span><span class="f">入向 ${dlpRules.filter(r => r.dir === 'in').length} 条 · 出向 ${dlpRules.filter(r => r.dir === 'out').length} 条</span></div>
+      <div class="si"><span class="k">词表词条</span><span class="v">${num(entries)}<small>条</small></span><span class="f">${dlpWordSets.length} 个词表 · 中文词条</span></div>
+      <div class="si"><span class="k">累计命中事件</span><span class="v">${num(evs.length)}<small>条</small></span><span class="f">每条事件携带打码片段与调用编号</span></div>
+      <div class="si risk"><span class="k">待处置</span><span class="v" style="color:${dlpPendingCount() ? 'var(--danger)' : 'inherit'}">${num(dlpPendingCount())}<small>条</small></span><span class="f"><a data-action="nav" data-page="P10">去处理 →</a></span></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <div><h2>检测规则</h2><div class="desc">规则改完立即生效；命中后按动作执行，动作默认「告警」以降低误伤（需求 F3）</div></div>
+        <div class="right">
+          <button class="btn sm" data-action="dlp-word-manage" data-id="W01">${icon('file', 13)} 词表管理</button>
+          <button class="btn primary sm" data-action="dlp-rule-new">${icon('plus', 13)} 新增规则</button>
+        </div>
+      </div>
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px">
+        <div class="seg">
+          ${[['all','全部方向'],['in','入向 · 提示词'],['out','出向 · 回复']].map(([v, t]) =>
+            `<button class="${state.p9.dir === v ? 'on' : ''}" data-action="p9-dir" data-dir="${v}">${t}</button>`).join('')}
+        </div>
+        <div class="field"><input type="text" data-filter="p9-q" placeholder="搜索规则名称 / 编号 / 类别" value="${esc(state.p9.q)}"></div>
+        <span style="margin-left:auto;font-size:11.5px;color:#8A96A2">共 ${dlpRules.length} 条规则 · 当前显示 ${rows.length} 条</span>
+      </div>
+      <div class="table-wrap">
+        <table class="tb" style="min-width:1040px">
+          <thead><tr>
+            <th>规则名称</th><th>类别</th><th>方向</th><th>匹配方式</th><th>动作</th><th>级别</th><th class="r">命中</th><th>状态</th><th>操作</th>
+          </tr></thead>
+          <tbody>
+            ${rows.map(r => `<tr>
+              <td><div class="strong">${esc(r.name)}</div><div class="dim mono" style="font-size:10.5px">${r.id}</div></td>
+              <td><span class="tag">${esc(r.kind)}</span></td>
+              <td>${dlpDirTag(r.dir)}</td>
+              <td style="max-width:250px;white-space:normal">
+                ${r.method === 'words'
+                  ? `<span class="tag">词表</span> <span class="dim">${esc(dlpSetOf(r) ? dlpSetOf(r).name : '未绑定词表')} · ${dlpSetOf(r) ? dlpSetOf(r).entries.length : 0} 条</span>`
+                  : (r.method === 'combo'
+                    ? `<span class="tag">组合</span> <span class="dim">${esc(r.expr)}</span>`
+                    : `<span class="tag est">正则</span> <span class="mono dim" style="font-size:10.5px">${esc(r.expr)}</span>`)}
+              </td>
+              <td>${dlpActionPill(r.action)}</td>
+              <td>${dlpLevelTag(r.level)}</td>
+              <td class="r strong">${num(r.hits)}</td>
+              <td><button class="btn sm ${r.enabled ? '' : 'ghost'}" data-action="dlp-rule-toggle" data-id="${r.id}">${r.enabled ? '启用中' : '已停用'}</button></td>
+              <td><span style="display:flex;gap:8px">
+                <a class="link" data-action="dlp-rule-edit" data-id="${r.id}">编辑</a>
+                <a class="link" style="color:#A52D22" data-action="dlp-rule-del" data-id="${r.id}">删除</a>
+              </span></td>
+            </tr>`).join('') || `<tr><td colspan="9" style="text-align:center;padding:30px;color:#8A96A2">没有匹配的规则</td></tr>`}
+          </tbody>
+        </table>
+      </div>
+      <div class="tb-foot"><span>命中次数按当前统计周期累计（2026-12-01 至 2026-12-23）</span>
+        <span class="dot"></span><span>规则仅作用于文本；附件与图片检测不在本期范围</span></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <div><h2>关键词词表</h2><div class="desc">中文词条按「命中任一即触发」匹配；词条增删立即生效，历史事件不受影响</div></div>
+        <div class="right"><span class="pill plain no-dot">${dlpWordSets.length} 个词表 · ${entries} 条词条</span></div>
+      </div>
+      <div class="grid-3" style="gap:12px">${dlpWordSets.map(wordSetCard).join('')}</div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <div><h2>检测试跑</h2><div class="desc">粘贴一段中文文本，按当前启用规则实时试跑；仅用于演示与误报评估，不写入事件、不产生调用</div></div>
+        <div class="right"><button class="btn sm" data-action="dlp-test-sample">填入示例</button></div>
+      </div>
+      <div class="try-pane">
+        <div>
+          <div style="font-size:11.5px;color:#66727E;margin-bottom:6px">① 用户提示词（入向 · 转发前检测）</div>
+          <textarea id="dlp-in" placeholder="粘贴提示词，例如：请把客户身份证 11010519491231002X 整理进表格">${esc(state.p9.testIn)}</textarea>
+          <div style="font-size:11.5px;color:#66727E;margin:10px 0 6px">② 模型回复（出向 · 仅监测）</div>
+          <textarea id="dlp-out" style="min-height:74px" placeholder="粘贴模型回复">${esc(state.p9.testOut)}</textarea>
+          <div style="display:flex;gap:8px;margin-top:11px;align-items:center">
+            <button class="btn primary" data-action="dlp-test-run">${icon('search', 13)} 运行检测</button>
+            <span style="font-size:11px;color:#8A96A2">试跑结果只在本页展示</span>
+          </div>
+        </div>
+        <div>
+          <div style="font-size:11.5px;color:#66727E;margin-bottom:6px">检测结果</div>
+          <div class="try-out" id="dlp-test-out">
+            <div style="color:#8A96A2;font-size:12px;line-height:1.8">尚未运行检测。点击「运行检测」后会列出命中规则、命中次数、打码后的文本；若动作为「拒绝」，还会给出客户端收到的 403 响应体。</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>`;
+}
+
+/* ============================================================
+   P10 命中事件
+   ============================================================ */
+function p10List(){
+  const f = state.p10;
+  const q = f.q.trim().toLowerCase();
+  return dlpScopedEvents().filter(e => {
+    if (f.kind !== 'all'){
+      const r = dlpRules.find(x => x.id === e.ruleId);
+      if (!r || r.kind !== f.kind) return false;
+    }
+    if (f.dir !== 'all' && e.dir !== f.dir) return false;
+    if (f.level !== 'all' && e.level !== f.level) return false;
+    if (f.status === 'pending' && e.status !== '待处置') return false;
+    if (f.status === 'done' && e.status === '待处置') return false;
+    if (!q) return true;
+    return (e.id + e.ruleId + e.member + e.dept + e.callId + e.sample).toLowerCase().includes(q);
+  });
+}
+function pageP10(){
+  const list = p10List();
+  const scoped = dlpScopedEvents();
+  const pending = scoped.filter(e => e.status === '待处置').length;
+  const today = scoped.filter(e => dateStr(e.ts) === TODAY_KEY).length;
+  const highPending = scoped.filter(e => e.level === '高' && e.status === '待处置').length;
+  const masked = scoped.filter(e => e.action === 'mask').length;
+  const isDept = state.role === 'dept';
+  return `
+  <div class="page">
+    <div class="banner-demo"><span><b>内部验证 demo</b> · 每条命中都留事件 ID + 打码片段 + 调用编号</span>
+      ${isDept ? '<span style="color:#8A6A32">部门负责人仅可见本部门事件</span>' : `<a class="link" data-action="nav" data-page="P9">规则与词表 →</a>`}</div>
+
+    <div class="strip">
+      <div class="si"><span class="k">事件总数</span><span class="v">${num(scoped.length)}<small>条</small></span><span class="f">2026-12-01 起累计</span></div>
+      <div class="si risk"><span class="k">待处置</span><span class="v" style="color:${pending ? 'var(--danger)' : 'inherit'}">${num(pending)}<small>条</small></span><span class="f">含高危 ${num(highPending)} 条</span></div>
+      <div class="si"><span class="k">今日新增</span><span class="v">${num(today)}<small>条</small></span><span class="f">按命中时间统计</span></div>
+      <div class="si"><span class="k">打码放行</span><span class="v">${num(masked)}<small>条</small></span><span class="f">命中后改写再转发，调用照常记账</span></div>
+    </div>
+
+    <div class="card tight">
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+        <div class="field"><label>类别</label>
+          <select data-filter="p10-kind">
+            <option value="all">全部类别</option>
+            ${DLP_KINDS.map(k => `<option value="${k}" ${state.p10.kind === k ? 'selected' : ''}>${k}</option>`).join('')}
+          </select>
+        </div>
+        <div class="seg">
+          ${[['all','全部方向'],['in','入向'],['out','出向']].map(([v, t]) =>
+            `<button class="${state.p10.dir === v ? 'on' : ''}" data-action="p10-dir" data-dir="${v}">${t}</button>`).join('')}
+        </div>
+        <div class="field"><label>级别</label>
+          <select data-filter="p10-level">
+            ${[['all','全部'],['高','高危'],['中','中危']].map(([v, t]) => `<option value="${v}" ${state.p10.level === v ? 'selected' : ''}>${t}</option>`).join('')}
+          </select>
+        </div>
+        <div class="seg">
+          ${[['all','全部'],['pending','待处置'],['done','已处置']].map(([v, t]) =>
+            `<button class="${state.p10.status === v ? 'on' : ''}" data-action="p10-status" data-status="${v}">${t}</button>`).join('')}
+        </div>
+        <div class="field"><input type="text" data-filter="p10-q" placeholder="搜索事件 ID / 成员 / 请求 ID" value="${esc(state.p10.q)}"></div>
+        <span style="margin-left:auto;font-size:11.5px;color:#8A96A2">当前显示 ${list.length} / ${scoped.length} 条</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <div><h2>命中事件</h2><div class="desc">事件只展示打码片段；原文取证不在本期范围（需求 F5 列为产品化阶段）</div></div>
+        <div class="right"><span class="pill plain no-dot">点击行查看详情与处置</span></div>
+      </div>
+      <div class="table-wrap">
+        <table class="tb" style="min-width:1120px">
+          <thead><tr>
+            <th>时间</th><th>事件 ID</th><th>命中规则</th><th>方向</th><th>对象</th><th>级别</th><th>动作</th><th>摘要（已打码）</th><th>状态</th><th>操作</th>
+          </tr></thead>
+          <tbody>
+            ${list.map(e => `<tr class="clickable" data-action="dlp-event-open" data-id="${e.id}">
+              <td class="mono" style="font-size:11.5px">${dtStr(e.ts)}</td>
+              <td class="mono" style="font-size:11px">${e.id}</td>
+              <td><div>${esc(dlpRuleName(e.ruleId))}</div><div class="dim mono" style="font-size:10.5px">${e.ruleId}</div></td>
+              <td>${dlpDirTag(e.dir)}</td>
+              <td><div>${esc(e.member)}</div><div class="dim" style="font-size:11px">${esc(e.dept)}</div></td>
+              <td>${dlpLevelTag(e.level)}</td>
+              <td>${dlpActionPill(e.action, true)}</td>
+              <td class="dim" style="max-width:300px;overflow:hidden;text-overflow:ellipsis" title="${esc(e.sample.replace(/\{\{|\}\}/g, ''))}">${esc(e.sample.replace(/\{\{|\}\}/g, ''))}</td>
+              <td><span class="pill ${e.status === '待处置' ? 'warn' : (e.status === '已忽略' ? 'muted' : 'ok')}">${e.status}</span></td>
+              <td>${e.status === '待处置'
+                ? `<a class="link" data-action="dlp-event-dispose" data-id="${e.id}">处置</a>`
+                : `<span class="dim" style="font-size:11px">${esc(e.handledBy || '—')}</span>`}</td>
+            </tr>`).join('') || `<tr><td colspan="10" style="text-align:center;padding:34px;color:#8A96A2">当前筛选条件下没有命中事件</td></tr>`}
+          </tbody>
+        </table>
+      </div>
+      <div class="tb-foot"><span>共 ${scoped.length} 条 · 待处置 ${pending} 条 · 每条事件可通过「调用编号」回链到调用明细</span></div>
+    </div>
+  </div>`;
+}
+
+/* ============================================================
+   P11 名单与误报治理
+   ============================================================ */
+function p11Rows(){
+  const tab = state.p11.tab;
+  const q = state.p11.q.trim().toLowerCase();
+  return dlpLists[tab].filter(r => !q || (r.id + r.kind + r.value + r.reason + r.from).toLowerCase().includes(q));
+}
+function pageP11(){
+  const tab = state.p11.tab;
+  const list = p11Rows();
+  const white = dlpLists.white, black = dlpLists.black;
+  const active = [...white, ...black].filter(r => dlpListStatus(r) === '生效中').length;
+  return `
+  <div class="page">
+    <div class="banner-demo"><span><b>内部验证 demo</b> · 白名单免检但照常记账；黑名单直接阻断并留事件</span>
+      <a class="link" data-action="nav" data-page="P10">命中事件 →</a></div>
+
+    <div class="strip">
+      <div class="si"><span class="k">白名单</span><span class="v">${white.length}<small>条</small></span><span class="f">命中后跳过检测，调用仍记账</span></div>
+      <div class="si"><span class="k">黑名单</span><span class="v">${black.length}<small>条</small></span><span class="f">命中后直接阻断并记录事件</span></div>
+      <div class="si"><span class="k">生效中</span><span class="v">${active}<small>条</small></span><span class="f">按有效期判定</span></div>
+      <div class="si"><span class="k">本期不做</span><span class="v" style="font-size:13px;font-weight:500;line-height:1.6">误报统计看板</span><span class="f">只留次数与条数，不做比率（DEC-1a / 需求 F6 为 P2）</span></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <div><h2>名单</h2><div class="desc">每条名单可追溯到来源事件、加入原因、操作人与有效期；到期自动失效</div></div>
+        <div class="right">
+          <div class="seg">
+            <button class="${tab === 'white' ? 'on' : ''}" data-action="p11-tab" data-tab="white">白名单 ${white.length}</button>
+            <button class="${tab === 'black' ? 'on' : ''}" data-action="p11-tab" data-tab="black">黑名单 ${black.length}</button>
+          </div>
+        </div>
+      </div>
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px">
+        <button class="btn primary sm" data-action="p11-new">${icon('plus', 13)} 新增${tab === 'white' ? '白名单' : '黑名单'}</button>
+        <div class="field"><input type="text" data-filter="p11-q" placeholder="搜索特征值 / 原因 / 事件 ID" value="${esc(state.p11.q)}"></div>
+        <span style="margin-left:auto;font-size:11.5px;color:#8A96A2">${tab === 'white' ? '白名单：命中后不再触发检测，调用照常记账' : '黑名单：命中后直接阻断，并生成命中事件'}</span>
+      </div>
+      <div class="table-wrap">
+        <table class="tb" style="min-width:1080px">
+          <thead><tr>
+            <th>特征类型</th><th>特征值</th><th>来源事件</th><th>加入原因</th><th>操作人</th><th>加入时间</th><th>有效期</th><th>状态</th><th>操作</th>
+          </tr></thead>
+          <tbody>
+            ${list.map(r => `<tr>
+              <td><span class="tag">${esc(r.kind)}</span></td>
+              <td class="strong" style="min-width:150px">${esc(r.value)}</td>
+              <td class="mono dim" style="font-size:11px">${esc(r.from || '—')}</td>
+              <td style="min-width:260px;white-space:normal;color:#4A5764">${esc(r.reason)}</td>
+              <td class="dim">${esc(r.by)}</td>
+              <td class="mono dim" style="font-size:11px">${esc(r.at)}</td>
+              <td class="mono" style="font-size:11px">${esc(r.expire)}</td>
+              <td><span class="pill ${dlpListStatus(r) === '生效中' ? 'ok' : 'muted'}">${dlpListStatus(r)}</span></td>
+              <td><a class="link" style="color:#A52D22" data-action="p11-del" data-id="${r.id}">移出</a></td>
+            </tr>`).join('') || `<tr><td colspan="9" style="text-align:center;padding:30px;color:#8A96A2">名单为空</td></tr>`}
+          </tbody>
+        </table>
+      </div>
+      <div class="tb-foot"><span>共 ${list.length} 条 · 白名单 ${white.length} 条 · 黑名单 ${black.length} 条</span>
+        <span class="dot"></span><span>名单变更写入最小操作记录（H-1 记录项）</span></div>
+    </div>
+
+    <div class="note">
+      <span class="ico">${icon('info', 14)}</span>
+      <span>误报治理本期只做“人工确认 + 名单沉淀”，不做误报率等比率看板：分母（全部检测次数）在 demo 数据下不可靠，输出比率会被判定为口径违规（需求 6.3 / D-4）。</span>
+    </div>
+  </div>`;
+}
+
+/* ============================================================
+   页面路由
+   ============================================================ */
+const RENDER = {P1:pageP1, P2:pageP2, P3:pageP3, P4:pageP4, P5:pageP5, P6:pageP6, P7:pageP7, P8:pageP8,
+  P9:pageP9, P10:pageP10, P11:pageP11};
+
+function render(){
+  renderNav(); renderHeader(); renderDemoPanel(); renderFooter();
+  const p = state.page;
+  let html;
+  if (!canAccess(p)){
+    const r = ROLES[state.role];
+    html = deniedPage(`当前身份「${r.label}」无权访问「${PAGES.find(x => x.id === p).name}」。`,
+      '角色与权限按需求 B-2 执行：密钥、模型、组织、预算管理仅对管理员开放。如确需操作，请联系管理员。');
+  } else if (p !== 'P8' && state.view === 'denied'){
+    html = deniedPage('演示状态：模拟无权限访问。',
+      '该状态用于演示接口返回 403 时的页面表现；实际权限以左侧导航的“受限”标记为准。', 'demo_permission_denied');
+  } else if (p !== 'P8' && state.view === 'error'){
+    html = errorPage();
+  } else if (p !== 'P8' && state.view === 'empty'){
+    html = `<div class="page">${EMPTY[p] || ''}</div>`;
+  } else {
+    html = RENDER[p]();
+    if (p === 'P8' && state.view !== 'normal'){
+      html = html.replace('<div class="page">', `<div class="page"><div class="note info">
+        <span class="ico">${icon('info', 14)}</span><span>本页为静态说明页，不适用空数据 / 加载失败演示状态；当前演示状态：${{empty:'空状态',denied:'无权限',error:'加载失败'}[state.view]}。</span></div>`);
+    }
+  }
+  $('#page-host').innerHTML = html;
+  window.scrollTo({top:0, behavior:'auto'});
+}
+
+/* ============================================================
+   弹窗内容
+   ============================================================ */
+function modalModel(){
+  openModal({
+    title:'新增模型',
+    desc:'对外模型名即客户端请求里的 model 参数；未录入价目表不可启用',
+    body:`<div class="form-grid">
+      <div class="form-item"><label>对外模型名<span class="req">*</span></label><input id="nm-alias" placeholder="如 qwen-plus"></div>
+      <div class="form-item"><label>厂商<span class="req">*</span></label><input id="nm-vendor" placeholder="如 国内 甲厂"></div>
+      <div class="form-item full"><label>上游模型<span class="req">*</span></label><input id="nm-upstream" placeholder="如 qwen-plus-2025-09"></div>
+      <div class="form-item"><label>输入单价（¥/千 token）<span class="req">*</span></label><input id="nm-in" placeholder="0.0000" inputmode="decimal"></div>
+      <div class="form-item"><label>输出单价（¥/千 token）<span class="req">*</span></label><input id="nm-out" placeholder="0.0000" inputmode="decimal"></div>
+      <div class="form-item"><label>缓存单价（¥/千 token）<span class="req">*</span></label><input id="nm-cache" placeholder="0.0000" inputmode="decimal"></div>
+      <div class="form-item"><label>价目表来源日期<span class="req">*</span></label><input id="nm-date" value="2026-12-23"></div>
+    </div>
+    <div class="note warn" style="margin-top:14px"><span class="ico">${icon('alert', 14)}</span>
+      <span>价目表为必填项：没有单价就无法计费，因此未录价目表的模型不允许启用（验收 A-5 / 流程 1）。</span></div>`,
+    footer:`<button class="btn" data-action="close-modal">取消</button>
+      <button class="btn primary" data-action="submit-model">保存并启用</button>`,
+  });
+}
+function modalPrice(id){
+  const m = models.find(x => x.id === id);
+  const p = m.price || {in:'', out:'', cache:''};
+  openModal({
+    title:`${m.price ? '编辑价目表' : '录入价目表'} · ${m.alias}`,
+    desc:'保存后生成新版本，只影响之后的新调用；历史账目按调用时点单价保留',
+    body:`<div class="form-grid">
+      <div class="form-item"><label>输入单价（¥/千 token）<span class="req">*</span></label><input id="pr-in" value="${p.in}" inputmode="decimal"></div>
+      <div class="form-item"><label>输出单价（¥/千 token）<span class="req">*</span></label><input id="pr-out" value="${p.out}" inputmode="decimal"></div>
+      <div class="form-item"><label>缓存单价（¥/千 token）<span class="req">*</span></label><input id="pr-cache" value="${p.cache}" inputmode="decimal"></div>
+      <div class="form-item"><label>来源日期</label><input id="pr-date" value="2026-12-23"></div>
+    </div>
+    <div class="note info" style="margin-top:14px"><span class="ico">${icon('info', 14)}</span>
+      <span>当前版本：<b>${m.priceVersion || '未录入'}</b>；本次保存将生成 <b>v2026-12-23</b>。已产生的明细不会被重算。</span></div>`,
+    footer:`<button class="btn" data-action="close-modal">取消</button>
+      <button class="btn primary" data-action="submit-price" data-id="${id}">保存为新版本</button>`,
+  });
+}
+function modalImport(){
+  openModal({
+    title:'导入价目表',
+    desc:'支持 CSV：模型别名, 输入单价, 输出单价, 缓存单价, 来源日期',
+    body:`<div class="form-item"><label>CSV 内容（示例）</label>
+      <textarea id="im-csv" rows="6">qwen-max,0.0024,0.0096,0.0009,2026-12-23</textarea></div>
+      <div class="note" style="margin-top:12px"><span class="ico">${icon('info', 14)}</span>
+      <span>demo 环境仅解析示例文件中「qwen-max」一行，用于演示“先补价目表、再启用模型”的流程；真实环境按导入结果逐行校验。</span></div>`,
+    footer:`<button class="btn" data-action="close-modal">取消</button>
+      <button class="btn primary" data-action="submit-import">导入并生成版本</button>`,
+  });
+}
+function modalKey(){
+  openModal({
+    title:'签发虚拟密钥',
+    desc:'绑定成员与可用模型；完整密钥仅在下一步展示一次',
+    body:`<div class="form-grid">
+      <div class="form-item"><label>密钥别名<span class="req">*</span></label><input id="ky-alias" placeholder="如 dev-chenxi"></div>
+      <div class="form-item"><label>所属成员<span class="req">*</span></label>
+        <select id="ky-member">${members.map(m => `<option value="${m.id}">${m.name} · ${m.dept}</option>`).join('')}</select></div>
+      <div class="form-item full"><label>可用模型（建议 1～2 个）<span class="req">*</span></label>
+        <div class="checks" id="ky-models">
+          ${models.filter(m => m.enabled).map((m, i) => `<label class="check ${i < 2 ? 'on' : ''}"><input type="checkbox" value="${m.id}" ${i < 2 ? 'checked' : ''}>${m.alias}</label>`).join('')}
+        </div></div>
+      <div class="form-item"><label>有效期至<span class="req">*</span></label><input id="ky-expires" type="date" value="2027-03-23"></div>
+      <div class="form-item"><label>月预算（¥）<span class="req">*</span></label><input id="ky-budget" value="5.0000" inputmode="decimal"></div>
+    </div>
+    <div class="note warn" style="margin-top:14px"><span class="ico">${icon('alert', 14)}</span>
+      <span>密钥只在创建成功后展示一次，关闭后无法再次查看完整值；请当场交付成员。</span></div>`,
+    footer:`<button class="btn" data-action="close-modal">取消</button>
+      <button class="btn primary" data-action="submit-key">签发</button>`,
+  });
+}
+function modalKeyResult(full, meta){
+  openModal({
+    title:'密钥已签发（仅展示一次）',
+    desc:'请立即复制并交付成员；关闭后列表只保留别名与掩码',
+    body:`<div class="key-reveal"><span id="ky-full">${full}</span>
+        <button class="btn sm" data-action="copy-key">${icon('copy', 12)} 复制</button></div>
+      <div class="kv" style="margin-top:16px">
+        <dt>别名</dt><dd class="mono">${meta.alias}</dd>
+        <dt>所属成员</dt><dd>${meta.member} · ${meta.dept}</dd>
+        <dt>可用模型</dt><dd>${meta.models.join('、')}</dd>
+        <dt>有效期</dt><dd>2026-12-23 至 ${meta.expires}</dd>
+        <dt>月预算</dt><dd>${money(meta.budget)}</dd>
+      </div>
+      <div class="note warn" style="margin-top:14px"><span class="ico">${icon('alert', 14)}</span>
+        <span>关闭本弹窗后，系统不再展示完整密钥；如需重新获取，只能吊销后重新签发。</span></div>`,
+    footer:`<button class="btn primary" data-action="close-modal">我已保存，关闭</button>`,
+  });
+}
+function modalRevoke(id){
+  const k = keys.find(x => x.id === id);
+  const m = members.find(x => x.id === k.memberId);
+  openModal({
+    title:'吊销虚拟密钥',
+    desc:'二次确认 · 吊销后立即生效',
+    body:`<div class="kv">
+        <dt>密钥别名</dt><dd class="mono">${k.alias}</dd>
+        <dt>所属成员</dt><dd>${m.name} · ${m.dept}</dd>
+        <dt>可用模型</dt><dd>${k.models.join('、')}</dd>
+      </div>
+      <div class="note danger" style="margin-top:14px"><span class="ico">${icon('alert', 14)}</span>
+        <span>吊销后<b>新请求立即被拒（401）</b>，在途请求不中断；该操作不可撤销。历史调用与账目不受影响。</span></div>`,
+    footer:`<button class="btn" data-action="close-modal">取消</button>
+      <button class="btn danger" data-action="confirm-revoke" data-id="${id}">确认吊销</button>`,
+  });
+}
+function modalDept(){
+  openModal({
+    title:'新增部门',
+    desc:'demo 环境手工新增，不做组织批量导入',
+    body:`<div class="form-grid">
+      <div class="form-item full"><label>部门名称<span class="req">*</span></label><input id="dp-name" placeholder="如 产品部"></div>
+    </div>
+    <div class="note info" style="margin-top:14px"><span class="ico">${icon('info', 14)}</span>
+      <span>新增部门后，可在「预算与限额」为其设置月预算，再为成员签发密钥。</span></div>`,
+    footer:`<button class="btn" data-action="close-modal">取消</button>
+      <button class="btn primary" data-action="submit-dept">新增</button>`,
+  });
+}
+function modalMember(){
+  openModal({
+    title:'新增成员',
+    desc:'成员归属一个部门，调岗只影响后续调用',
+    body:`<div class="form-grid">
+      <div class="form-item"><label>姓名<span class="req">*</span></label><input id="mb-name" placeholder="如 陈曦"></div>
+      <div class="form-item"><label>部门<span class="req">*</span></label>
+        <select id="mb-dept">${departments.map(d => `<option ${d === state.p4dept ? 'selected' : ''}>${d}</option>`).join('')}</select></div>
+      <div class="form-item"><label>角色</label>
+        <select id="mb-role"><option>成员</option><option>部门负责人</option></select></div>
+    </div>
+    <div class="note" style="margin-top:14px"><span class="ico">${icon('info', 14)}</span>
+      <span>新增后不会自动签发密钥；请到「虚拟密钥」为其签发并限定可用模型。</span></div>`,
+    footer:`<button class="btn" data-action="close-modal">取消</button>
+      <button class="btn primary" data-action="submit-member">新增</button>`,
+  });
+}
+function modalTransfer(id){
+  const m = members.find(x => x.id === id);
+  openModal({
+    title:`成员调岗 · ${m.name}`,
+    desc:'只影响后续调用的归因，历史账目保留原部门',
+    body:`<div class="kv">
+        <dt>当前部门</dt><dd>${m.dept}</dd>
+        <dt>当前密钥</dt><dd class="mono">${(keys.find(k => k.memberId === m.id) || {}).alias || '—'}</dd>
+      </div>
+      <div class="form-item" style="margin-top:14px"><label>调整到<span class="req">*</span></label>
+        <select id="tf-dept">${departments.filter(d => d !== m.dept).map(d => `<option>${d}</option>`).join('')}</select></div>
+      <div class="note warn" style="margin-top:14px"><span class="ico">${icon('alert', 14)}</span>
+        <span>调岗<b>只影响后续调用</b>：新调用计入新部门，历史明细与报表仍记在原部门（验收 B-3）。</span></div>`,
+    footer:`<button class="btn" data-action="close-modal">取消</button>
+      <button class="btn primary" data-action="submit-transfer" data-id="${id}">确认调岗</button>`,
+  });
+}
+function modalBudget(kind, name){
+  let title = '调整预算', cur = 0, spent = 0, sub = '', threshold = 80;
+  const month = monthCalls();
+  if (kind === 'dept'){
+    const d = deptBudgets.find(x => x.name === name);
+    title = `调整部门预算 · ${name}`; cur = d.budget; threshold = d.threshold;
+    spent = sumCost(month.filter(c => c.dept === name && c.status === 'success'));
+    sub = `本月已用 ${money(spent)}`;
+  } else if (kind === 'member'){
+    const b = memberBudgets.find(x => x.memberId === name);
+    const m = members.find(x => x.id === name);
+    title = `调整成员预算 · ${m.name}`; cur = b.budget; threshold = b.threshold;
+    spent = sumCost(month.filter(c => c.memberId === name && c.status === 'success'));
+    sub = `本月已用 ${money(spent)} · 所属部门 ${m.dept}`;
+  } else {
+    title = '调整全局月预算'; cur = globalBudget;
+    spent = sumCost(month.filter(c => c.status === 'success'));
+    sub = `本月已用 ${money(spent)}`;
+  }
+  openModal({
+    title,
+    desc:'周期为自然月（2026-12-01 起）· 保存后立即生效',
+    body:`<div class="note" style="margin-bottom:14px"><span class="ico">${icon('info', 14)}</span><span>${sub}</span></div>
+      <div class="form-grid">
+        <div class="form-item"><label>月预算（¥）<span class="req">*</span></label><input id="bg-amount" value="${(cur / 10000).toFixed(4)}" inputmode="decimal"></div>
+        <div class="form-item"><label>提醒阈值（%）</label><input id="bg-threshold" value="${threshold}" inputmode="numeric"></div>
+      </div>
+      <div class="note warn" style="margin-top:14px"><span class="ico">${icon('alert', 14)}</span>
+        <span>当已用金额超过预算时，该范围内新请求会被拒绝（429）；调高预算后立即恢复，无需重启网关。〈验收 E-1 / E-2〉</span></div>`,
+    footer:`<button class="btn" data-action="close-modal">取消</button>
+      <button class="btn primary" data-action="submit-budget" data-kind="${kind}" data-name="${name}">保存</button>`,
+  });
+}
+function modal429(c){
+  openModal({
+    title:'客户端收到的拒绝响应（429）',
+    desc:'拒绝在转发前完成，未消耗 token；响应中不含规则细节',
+    body:`<div class="code-box">{
+  <span class="k">"error"</span>: {
+    <span class="k">"code"</span>: <span class="s">"budget_exceeded"</span>,
+    <span class="k">"message"</span>: <span class="s">"部门「${c.dept}」本月预算已用尽，请联系管理员调整预算。"</span>,
+    <span class="k">"request_id"</span>: <span class="s">"${c.id}"</span>,
+    <span class="k">"type"</span>: <span class="s">"quota_exceeded"</span>
+  }
+}</div>
+      <div class="kv" style="margin-top:14px">
+        <dt>HTTP 状态</dt><dd><b>429 Too Many Requests</b></dd>
+        <dt>通用错误码</dt><dd class="mono">budget_exceeded</dd>
+        <dt>计入明细</dt><dd>是 · 状态「被拒 · 超预算」，成本 ¥0.0000</dd>
+        <dt>记录位置</dt><dd>P6 调用明细，可按状态筛出</dd>
+      </div>
+      <div class="note info" style="margin-top:14px"><span class="ico">${icon('info', 14)}</span>
+        <span>401（密钥无效）、403（模型未授权）使用同一套错误体结构，仅 code / 中文原因不同。〈验收 C-2〉</span></div>`,
+    footer:`<button class="btn" data-action="close-modal">关闭</button>
+      <button class="btn primary" data-action="goto-rejected">查看明细记录</button>`,
+  });
+}
+function modalCurl(){
+  openModal({
+    title:'研发侧调用示例（不在本系统界面内）',
+    desc:'客户端只改 baseURL 与密钥，不改业务代码',
+    body:`<div class="code-box">curl https://llm-demo.internal/v1/chat/completions \\
+  -H <span class="s">"Authorization: Bearer sk-demo-••••••••"</span> \\
+  -H <span class="s">"Content-Type: application/json"</span> \\
+  -d <span class="s">'{"model":"qwen-plus","messages":[{"role":"user","content":"帮我总结这份需求"}]}'</span></div>
+      <div class="note" style="margin-top:14px"><span class="ico">${icon('info', 14)}</span>
+        <span>调用发生在成员自己的终端或应用里。网关按虚拟密钥鉴权、按模型授权、按预算判定，并把明细写入账本；管理台只读这些结果。</span></div>
+      <div class="kv" style="margin-top:14px">
+        <dt>网关地址</dt><dd class="mono">https://llm-demo.internal/v1</dd>
+        <dt>可用模型</dt><dd>gpt-4o-mini · qwen-plus · deepseek-chat</dd>
+        <dt>鉴权</dt><dd>Bearer + 虚拟密钥（一人一把）</dd>
+      </div>`,
+    footer:`<button class="btn" data-action="close-modal">关闭</button>
+      <button class="btn primary" data-action="nav" data-page="P6">查看调用明细</button>`,
+  });
+}
+
+/* ============================================================
+   DLP 弹窗与抽屉
+   ============================================================ */
+function modalDlpRule(id){
+  const isNew = !id;
+  const r = isNew
+    ? {id:'', name:'', kind:'个人敏感信息', dir:'in', method:'regex', expr:'', setId:'W01', action:'alert', level:'中', enabled:true}
+    : dlpRules.find(x => x.id === id);
+  if (!r) return;
+  openModal({
+    title: isNew ? '新增检测规则' : `编辑规则 · ${r.id}`,
+    desc: isNew ? '保存后立即进入检测链路；建议先用「告警」观察误报' : '规则变更只影响之后的调用，历史事件不重算',
+    wide:true,
+    body:`<div class="form-grid">
+      <div class="form-item full"><label>规则名称<span class="req">*</span></label><input id="dr-name" value="${esc(r.name)}" placeholder="如 居民身份证号 / 企业机密词表"></div>
+      <div class="form-item"><label>类别</label><select id="dr-kind">${DLP_KINDS.map(k => `<option ${k === r.kind ? 'selected' : ''}>${k}</option>`).join('')}</select></div>
+      <div class="form-item"><label>检测方向</label>
+        <select id="dr-dir">
+          <option value="in" ${r.dir === 'in' ? 'selected' : ''}>入向 · 用户提示词</option>
+          <option value="out" ${r.dir === 'out' ? 'selected' : ''}>出向 · 模型回复（仅监测）</option>
+        </select></div>
+      <div class="form-item"><label>匹配方式</label>
+        <select id="dr-method">
+          <option value="regex" ${r.method === 'regex' ? 'selected' : ''}>正则表达式</option>
+          <option value="words" ${r.method === 'words' ? 'selected' : ''}>关键词词表</option>
+          <option value="combo" ${r.method === 'combo' ? 'selected' : ''}>组合规则</option>
+        </select></div>
+      <div class="form-item"><label>动作</label>
+        <select id="dr-action">
+          <option value="alert" ${r.action === 'alert' ? 'selected' : ''}>告警（放行 + 留事件）</option>
+          <option value="mask" ${r.action === 'mask' ? 'selected' : ''}>打码（改写后放行）</option>
+          <option value="block" ${r.action === 'block' ? 'selected' : ''}>拒绝（403，转发前拦截）</option>
+          <option value="pass" ${r.action === 'pass' ? 'selected' : ''}>放行（只记事件不处置）</option>
+        </select></div>
+      <div class="form-item"><label>风险级别</label>
+        <select id="dr-level">${['高','中','低'].map(l => `<option ${l === r.level ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+      <div class="form-item"><label>关键词词表（匹配方式=词表时生效）</label>
+        <select id="dr-set">${dlpWordSets.map(w => `<option value="${w.id}" ${r.setId === w.id ? 'selected' : ''}>${esc(w.name)}（${w.entries.length} 条）</option>`).join('')}</select></div>
+      <div class="form-item full"><label>正则表达式 / 组合说明（匹配方式=正则时生效）</label>
+        <input id="dr-expr" class="mono" value="${esc(r.expr || '')}" placeholder="如 (?<!\\d)\\d{17}[\\dXx](?!\\d)"></div>
+    </div>
+    <div class="note info" style="margin-top:14px"><span class="ico">${icon('info', 14)}</span>
+      <span>「拒绝」在转发上游前执行，客户端收到 403 + 通用错误码 + 事件 ID，不返回规则细节（验收 C-2）；「出向」规则本期只支持告警/放行，暂不支持阻断。</span></div>`,
+    footer:`<button class="btn" data-action="close-modal">取消</button>
+      <button class="btn primary" data-action="dlp-rule-save" data-id="${r.id || ''}">保存</button>`,
+  });
+}
+function openWordDrawer(setId){
+  const focus = setId || 'W01';
+  openDrawer({
+    title:'词表管理',
+    desc:'词条按「命中任一即触发」匹配；增删立即生效，历史事件不重算',
+    body: dlpWordSets.map(w => `
+      <div class="drawer-sec">
+        <h4>${esc(w.name)} <span style="color:#8A96A2;font-weight:400;font-size:11px">${w.id} · ${w.entries.length} 条</span></h4>
+        <div style="font-size:11.5px;color:#66727E;margin:-2px 0 8px">${esc(w.note)}</div>
+        <div class="chip-row">
+          ${w.entries.map(x => `<span class="chip">${esc(x)}<span class="x-mini" data-action="dlp-word-del" data-id="${w.id}" data-word="${esc(x)}" title="删除词条">×</span></span>`).join('')}
+          <span class="chip add" data-action="dlp-word-add" data-id="${w.id}">+ 添加词条</span>
+        </div>
+        <div style="display:flex;gap:8px;margin-top:9px">
+          <input id="ws-add-${w.id}" class="mono" style="flex:1;height:30px;border:1px solid var(--line-strong);border-radius:7px;padding:0 9px" placeholder="输入中文词条后回车或点添加">
+          <button class="btn sm" data-action="dlp-word-add-one" data-id="${w.id}">添加</button>
+        </div>
+      </div>`).join('') + `<div class="note"><span class="ico">${icon('info', 14)}</span>
+        <span>词表只支持文本词条；同义词建议逐条录入（如「启明」与「项目代号·启明」）。</span></div>`,
+  });
+  const inp = document.getElementById('ws-add-' + focus);
+  if (inp) inp.focus();
+}
+function modalDlpDispose(eventId){
+  const e = dlpEvents.find(x => x.id === eventId);
+  if (!e) return;
+  openModal({
+    title:'处置命中事件',
+    desc:`${e.id} · ${dlpRuleName(e.ruleId)} · ${e.status}`,
+    body:`<div class="kv" style="margin-bottom:14px">
+        <div class="kv-k">命中对象</div><div class="kv-v">${esc(e.member)} · ${esc(e.dept)} · <span class="mono">${esc(e.modelId)}</span></div>
+        <div class="kv-k">调用编号</div><div class="kv-v mono">${esc(e.callId)}</div>
+        <div class="kv-k">打码片段</div><div class="kv-v">${maskHTML(e.sample)}</div>
+      </div>
+      <div class="form-item full" style="margin-bottom:12px"><label>处置方式</label>
+        <div class="opt-line">
+          <label><input type="radio" name="dp-kind" value="confirm" checked><span><b>确认属真实泄露</b><span>标记已处置，保留事件与证据链</span></span></label>
+          <label><input type="radio" name="dp-kind" value="white"><span><b>误报 → 白名单</b><span>该特征不再触发检测，调用仍记账</span></span></label>
+          <label><input type="radio" name="dp-kind" value="black"><span><b>恶意 → 黑名单</b><span>该特征直接阻断并记录事件</span></span></label>
+        </div>
+      </div>
+      <div class="form-grid">
+        <div class="form-item full"><label>处置说明<span class="req">*</span></label>
+          <input id="dp-reason" placeholder="如：联调样例数据，已与业务确认非真实客户信息"></div>
+        <div class="form-item"><label>名单有效期</label>
+          <select id="dp-expire"><option value="永久">永久</option><option value="30">30 天</option><option value="7">7 天</option></select></div>
+        <div class="form-item"><label>操作人</label><input value="李衡（管理员）" disabled></div>
+      </div>
+      <div class="note warn" style="margin-top:14px"><span class="ico">${icon('alert', 14)}</span>
+        <span>加入白名单会削弱该特征的检测能力，请写明业务原因；处置与名单变更都会写入最小操作记录（H-1）。</span></div>`,
+    footer:`<button class="btn" data-action="close-modal">取消</button>
+      <button class="btn primary" data-action="dlp-dispose-submit" data-id="${e.id}">确认处置</button>`,
+  });
+}
+function modalListEntry(tab, id){
+  const isNew = !id;
+  const rec = isNew ? {kind:'成员', value:'', reason:'', from:'—', expire:'永久'} : dlpLists[tab].find(x => x.id === id);
+  if (!rec) return;
+  openModal({
+    title: isNew ? `新增${tab === 'white' ? '白名单' : '黑名单'}` : `编辑${tab === 'white' ? '白名单' : '黑名单'}条目`,
+    desc: tab === 'white' ? '命中后跳过检测，调用照常记账' : '命中后直接阻断，并生成命中事件',
+    body:`<div class="form-grid">
+      <div class="form-item"><label>特征类型</label>
+        <select id="le-kind">${['成员','密钥','词条','事件 ID'].map(k => `<option ${k === rec.kind ? 'selected' : ''}>${k}</option>`).join('')}</select></div>
+      <div class="form-item"><label>特征值<span class="req">*</span></label>
+        <input id="le-value" value="${esc(rec.value)}" placeholder="如 李悦（研发部）/ 客户清单-2026Q4 / EVT-117A0E"></div>
+      <div class="form-item full"><label>加入原因<span class="req">*</span></label>
+        <input id="le-reason" value="${esc(rec.reason)}" placeholder="写明业务原因，便于复核"></div>
+      <div class="form-item"><label>有效期</label>
+        <select id="le-expire"><option value="永久" ${rec.expire === '永久' ? 'selected' : ''}>永久</option><option value="30">30 天</option><option value="7">7 天</option></select></div>
+      <div class="form-item"><label>来源事件</label><input class="mono" value="${esc(rec.from || '—')}" disabled></div>
+    </div>`,
+    footer:`<button class="btn" data-action="close-modal">取消</button>
+      <button class="btn primary" data-action="p11-save" data-id="${id || ''}">保存</button>`,
+  });
+}
+function modalRuleDelete(id){
+  const r = dlpRules.find(x => x.id === id);
+  if (!r) return;
+  openModal({
+    title:'删除检测规则',
+    desc:`${r.id} · ${r.name}`,
+    body:`<div class="note warn"><span class="ico">${icon('alert', 14)}</span>
+      <span>删除后该规则不再参与检测，历史命中事件与操作记录保留；如只是临时停用，建议用「启用中 / 已停用」开关。</span></div>`,
+    footer:`<button class="btn" data-action="close-modal">取消</button>
+      <button class="btn danger" data-action="dlp-rule-del-confirm" data-id="${id}">确认删除</button>`,
+  });
+}
+function modalListRemove(tab, id){
+  const r = dlpLists[tab].find(x => x.id === id);
+  if (!r) return;
+  openModal({
+    title: tab === 'white' ? '移出白名单' : '移出黑名单',
+    desc:`${r.id} · ${r.value}`,
+    body:`<div class="note"><span class="ico">${icon('info', 14)}</span>
+      <span>${tab === 'white' ? '移出后该特征恢复常规检测，命中规则后照常拦截或打码。' : '移出后该特征恢复常规准入，不再被直接阻断。'}</span></div>`,
+    footer:`<button class="btn" data-action="close-modal">取消</button>
+      <button class="btn danger" data-action="p11-del-confirm" data-tab="${tab}" data-id="${id}">确认移出</button>`,
+  });
+}
+function dlpTestHTML(){
+  const inText = state.p9.testIn, outText = state.p9.testOut;
+  const a = dlpScan(inText, 'in'), b = dlpScan(outText, 'out');
+  const hitRow = (res, dir) => res.hits.map(h => `
+    <div class="try-hit">
+      <div style="flex:1">
+        <div class="r-name">${esc(h.rule.name)} <span class="r-meta">· ${h.rule.id} · ${dir === 'in' ? '入向' : '出向'} · 命中 ${h.count} 处</span></div>
+        <div class="r-meta">动作：${DLP_ACTIONS[h.rule.action]} · 级别：${h.rule.level}危</div>
+      </div>
+      ${dlpActionPill(h.rule.action, true)}
+    </div>`).join('');
+  const all = a.hits.length + b.hits.length;
+  if (!all) return `<div style="display:flex;gap:8px;align-items:center;color:#146B45;font-size:12.5px">
+      <span class="pill ok">未命中</span><span>按当前启用规则，两段文本均未命中。</span></div>`;
+  const blockRule = [...a.hits, ...b.hits].find(h => h.rule.action === 'block');
+  return `
+    <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px">
+      <span class="pill ${blockRule ? 'bad' : 'warn'}">${blockRule ? '将被拒绝' : '放行并留事件'}</span>
+      <span style="font-size:11.5px;color:#66727E">命中 ${all} 条规则 · 入向 ${a.hits.length} · 出向 ${b.hits.length}</span>
+    </div>
+    ${hitRow(a, 'in')}${hitRow(b, 'out')}
+    ${a.hits.length ? `<div style="margin-top:10px">
+      <div style="font-size:11px;color:#66727E;margin-bottom:5px">打码后实际转发给上游的文本（入向）</div>
+      <div class="dlp-mask">${esc(a.masked)}</div>
+    </div>` : ''}
+    ${blockRule ? `<div style="margin-top:10px">
+      <div style="font-size:11px;color:#66727E;margin-bottom:5px">客户端收到的响应（不含规则细节）</div>
+      <div class="code-box">HTTP/1.1 403 Forbidden
+{
+  "error": {
+    "code": "dlp_blocked",
+    "message": "提示词命中内容安全策略，请求已被拒绝。",
+    "event_id": "EVT-TEST01",
+    "request_id": "req_test_0001"
+  }
+}</div></div>` : ''}`;
+}
+
+/* ============================================================
+   调用明细抽屉
+   ============================================================ */
+function addDaysKey(days){
+  const d = new Date(2026, 11, 23);
+  d.setDate(d.getDate() + days);
+  return dateStr(d);
+}
+function dlpSuggestion(e){
+  if (e.ruleId === 'R01') return '核对业务场景是否确需该字段；如为联调样例数据，可对该成员加白名单；确属真实证件外发，应通知业务整改并保留事件。';
+  if (e.ruleId === 'R02') return '已打码放行，无需阻断；如该批客户数据确需完整手机号，建议改走内部工单系统，不要经模型处理。';
+  if (e.ruleId === 'R03') return '先确认真实卡号还是测试号段；真实卡号建议保持告警并复核业务必要性。';
+  if (e.ruleId === 'R04') return '提示词中出现真实密钥属高危：确认密钥是否已失效并安排轮转；对重复发生的成员加入黑名单。';
+  if (e.ruleId === 'R05') return '核对该词条对外披露是否已获授权；未授权时收紧词表或对该成员加黑名单。';
+  if (e.ruleId === 'R06') return '出向仅监测：检查回复模板是否把客户姓名与手机号一并输出，建议在提示词层限定输出字段。';
+  return '检查输出模板与提示词，确认是否被诱导生成违规承诺；必要时收紧词表。';
+}
+function eventDrawer(id){
+  const e = dlpEvents.find(x => x.id === id);
+  if (!e) return;
+  const rule = dlpRules.find(r => r.id === e.ruleId) || {name:'—', id:e.ruleId, kind:'—'};
+  const pending = e.status === '待处置';
+  openDrawer({
+    title:'命中事件详情',
+    desc:`${e.id} · ${e.status}`,
+    body:`
+      <div class="drawer-sec">
+        <h4>事件信息</h4>
+        <dl class="kv">
+          <dt>事件 ID</dt><dd class="mono">${e.id}</dd>
+          <dt>命中时间</dt><dd>${dtStr(e.ts)}</dd>
+          <dt>命中规则</dt><dd>${esc(rule.name)} <span class="dim mono">${rule.id}</span> · ${esc(rule.kind)}</dd>
+          <dt>检测方向</dt><dd>${dlpDirTag(e.dir)}</dd>
+          <dt>动作 / 级别</dt><dd>${dlpActionPill(e.action)} ${dlpLevelTag(e.level)}</dd>
+          <dt>对象</dt><dd>${esc(e.member)} · ${esc(e.dept)}</dd>
+          <dt>模型</dt><dd class="mono">${esc(e.modelId)}</dd>
+          <dt>调用编号</dt><dd class="mono">${esc(e.callId)}</dd>
+        </dl>
+      </div>
+      <div class="drawer-sec">
+        <h4>打码片段</h4>
+        <div class="dlp-mask">${maskHTML(e.sample)}</div>
+        <div class="chain" style="margin-top:9px">
+          <span class="node">${e.id}</span><span class="ar">→</span>
+          <span class="node">${esc(e.callId)}</span><span class="ar">→</span>
+          <span class="node">调用明细</span>
+        </div>
+      </div>
+      <div class="drawer-sec">
+        <h4>处置建议</h4>
+        <div style="font-size:12.5px;color:#34424F;line-height:1.85">${dlpSuggestion(e)}</div>
+        ${e.handledBy ? `<div style="margin-top:9px;font-size:11.5px;color:#66727E">处置人 ${esc(e.handledBy)} · ${e.handledAt ? dtStr(e.handledAt) : ''}</div>` : ''}
+      </div>
+      <div class="note"><span class="ico">${icon('info', 14)}</span>
+        <span>事件只保留打码片段；原文取证（查看提示词原文）本期不做，需二次授权与强制审计（需求 F5，产品化阶段）。</span></div>`,
+    footer:`<button class="btn" data-action="dlp-locate" data-id="${e.id}">查看调用明细</button>
+      ${pending ? `<button class="btn primary" data-action="dlp-event-dispose" data-id="${e.id}">处置该事件</button>`
+        : '<button class="btn primary" data-action="close-drawer">关闭</button>'}`,
+  });
+}
+function callDrawer(c){
+  const m = members.find(x => x.id === c.memberId);
+  const p = c.priceSnapshot;
+  const parts = (p && c.status === 'success') ? [
+    {k:'输入 token', v:c.input, price:p.in},
+    {k:'输出 token', v:c.output, price:p.out},
+    {k:'缓存 token', v:c.cache, price:p.cache},
+  ].filter(x => x.v > 0) : [];
+  const sumParts = parts.reduce((s, x) => s + Math.round(x.v / 1000 * x.price * 10000), 0);
+  const errCode = c.reason === 'budget' ? '429 budget_exceeded'
+    : (c.reason === 'model' ? '403 model_not_granted'
+    : (c.reason === 'dlp' ? '403 dlp_blocked' : '401 invalid_key'));
+  const errMsg = c.reason === 'budget' ? `部门「${c.dept}」本月预算已用尽，请联系管理员调整预算。`
+    : (c.reason === 'model' ? `该密钥未获授权调用模型「${c.modelId}」，请联系管理员。`
+    : (c.reason === 'dlp' ? `提示词命中内容安全策略，已在转发上游前拒绝；事件 ID ${c.dlpEvent}，如需申诉请联系安全管理员。`
+    : '虚拟密钥无效或已吊销，请重新获取密钥。'));
+  openDrawer({
+    title:`调用详情 · ${c.status === 'rejected' ? '被拒' : '成功'}`,
+    desc:`${dtStr(c.ts)} · ${c.id}`,
+    body:`
+      <div class="drawer-sec">
+        <h4>基本信息</h4>
+        <dl class="kv">
+          <dt>请求 ID</dt><dd class="mono">${c.id}</dd>
+          <dt>调用时间</dt><dd>${dtStr(c.ts)}</dd>
+          <dt>成员 / 部门</dt><dd>${m.name} · ${c.dept}</dd>
+          <dt>虚拟密钥</dt><dd class="mono">${c.keyAlias}</dd>
+          <dt>模型</dt><dd class="mono">${c.modelId}</dd>
+          <dt>供应商 / 上游</dt><dd>${c.vendor} · <span class="mono">${c.upstream}</span></dd>
+        </dl>
+      </div>
+      <div class="drawer-sec">
+        <h4>计量与计费</h4>
+        <dl class="kv">
+          <dt>输入 token</dt><dd class="num">${c.status === 'success' ? num(c.input) : '—（转发前拒绝，无 token 消耗）'}</dd>
+          <dt>输出 token</dt><dd class="num">${c.status === 'success' ? num(c.output) : '—'}</dd>
+          <dt>缓存 token</dt><dd class="num">${c.status === 'success' ? num(c.cache) : '—'}</dd>
+          <dt>计量来源</dt><dd>${c.status === 'rejected' ? '—' : (c.source === 'estimated' ? '<span class="tag est">估算</span> 上游未返回 usage，已按本地 tokenizer 估算计入' : '上游返回 usage')}</dd>
+          <dt>单价快照</dt><dd class="mono">${p ? `${p.in.toFixed(4)} / ${p.out.toFixed(4)} / ${p.cache.toFixed(4)}（输入/输出/缓存，¥/千 token）` : '—'}</dd>
+          <dt>价目表版本</dt><dd class="mono">${c.priceVersion || '—'}</dd>
+          <dt>成本</dt><dd><b class="num" style="font-size:14px">${money(c.cost)}</b></dd>
+        </dl>
+        ${parts.length ? `<div style="margin-top:10px;font-size:11.5px;color:#6C7B76;line-height:1.9">
+          ${parts.map(x => `${x.k} ${num(x.v)} ÷ 1000 × ${x.price.toFixed(4)} = ${money(Math.round(x.v / 1000 * x.price * 10000))}`).join('<br>')}
+          <br>合计 = ${money(sumParts)}（各项四舍五入至 4 位后相加）
+        </div>` : ''}
+      </div>
+      ${c.dlpAction ? `<div class="drawer-sec">
+        <h4>内容检测</h4>
+        <dl class="kv">
+          <dt>检测结果</dt><dd>${dlpActionPill(c.dlpAction)} <span style="color:#8A96A2;font-size:11.5px">${DLP_ACTIONS[c.dlpAction]} · 规则 ${c.dlpRule}</span></dd>
+          <dt>命中规则</dt><dd>${dlpRuleName(c.dlpRule)}</dd>
+          <dt>事件 ID</dt><dd class="mono">${c.dlpEvent}</dd>
+          <dt>检测对象</dt><dd>提示词（入向）</dd>
+        </dl>
+        <div class="note" style="margin-top:10px"><span class="ico">${icon('shield', 14)}</span>
+          <span>${c.dlpAction === 'block'
+            ? '拒绝在转发上游前完成，不产生 token 与成本；该记录与命中事件一一对应，可在命中事件页查看打码片段。'
+            : (c.dlpAction === 'mask' ? '命中片段已打码后再转发上游；调用照常记账。' : '按规则配置仅告警，调用照常放行并记账。')}</span></div>
+      </div>` : ''}
+      <div class="drawer-sec">
+        <h4>状态与诊断</h4>
+        <dl class="kv">
+          <dt>状态</dt><dd>${statusPill(c)}</dd>
+          <dt>耗时</dt><dd>${c.status === 'success' ? num(c.latency) + ' ms' : '拒绝耗时 ' + num(c.latency) + ' ms'}</dd>
+          ${c.status === 'rejected' ? `<dt>错误码</dt><dd class="mono">${errCode}</dd><dt>中文原因</dt><dd>${errMsg}</dd>` : ''}
+        </dl>
+        ${c.status === 'rejected' ? `<div class="note" style="margin-top:12px"><span class="ico">${icon('info', 14)}</span>
+          <span>该记录可定位到请求；拒绝原因不包含规则细节。</span></div>` : ''}
+      </div>`,
+    footer:`<button class="btn" data-action="copy-req" data-id="${c.id}">${icon('copy', 12)} 复制请求 ID</button>
+      <button class="btn primary" data-action="close-drawer">关闭</button>`,
+  });
+}
+
+/* ============================================================
+   演示导引
+   ============================================================ */
+const GUIDE = [
+  {title:'流程 1 · 首次接入', who:'管理员 李衡', steps:[
+    {page:'P4', label:'建立 3 个部门与 10 名成员', note:'demo 已预置；新增走「新增成员」，本期不做批量导入'},
+    {page:'P2', label:'接入三家模型并录入价目表', note:'海外 1 家 + 国内 2 家；未录价目表不允许启用', action:'open-model'},
+    {page:'P3', label:'为每个成员签发虚拟密钥', note:'限定 1～2 个模型；完整密钥只展示一次', action:'open-key'},
+    {page:'P5', label:'为部门设置月预算', note:'默认 80% 提醒阈值，超限返回 429'},
+    {page:'P3', label:'把密钥交付成员', note:'在系统外交付；列表只保留别名与掩码'},
+  ]},
+  {title:'流程 2 · 日常调用与查看', who:'研发 → 部门负责人', steps:[
+    {page:'P6', label:'研发用 baseURL + 虚拟密钥调用', note:'调用发生在客户端，不在管理台界面内', action:'show-curl'},
+    {page:'P1', label:'概览数字随之变化', note:'受管调用量 / token / 成本按区间汇总'},
+    {page:'P6', label:'明细出现成功、被拒、估算记录', note:'估算行带 tooltip：上游未返回用量，已按估算计入'},
+    {page:'P7', label:'部门负责人查看本部门成本与 Top 成员', note:'切换身份为「部门负责人 · 张岚」，数据自动限定本部门', action:'as-dept'},
+  ]},
+  {title:'流程 3 · 预算拦截演示', who:'管理员 李衡', steps:[
+    {page:'P5', label:'把研发部预算调到低于已花费', note:'预算判定在请求转发前完成', action:'demo-lower'},
+    {page:'P5', label:'研发再调用一次', note:'客户端收到 429 与中文原因', action:'demo-call'},
+    {page:'P5', label:'查看 429 响应体', note:'状态码 + 通用错误码 + 请求 ID，不含规则细节', action:'demo-429'},
+    {page:'P6', label:'明细出现「被拒 · 超预算」记录', note:'P1 拒绝次数同步 +1', action:'goto-rejected'},
+    {page:'P5', label:'上调预算后再次调用成功', note:'提额后自动恢复，无需重启网关', action:'demo-restore'},
+  ]},
+  {title:'流程 4 · 内容防泄漏（v0.2 新增）', who:'安全管理员 / 管理员 李衡', steps:[
+    {page:'P9', label:'查看规则与中文词表', note:'入向（提示词）必做；出向（回复）仅监测；动作默认告警', action:'nav'},
+    {page:'P9', label:'填入示例文本做检测试跑', note:'身份证 / 手机号 / 银行卡 / 密钥 / 企业机密词表', action:'dlp-test-sample'},
+    {page:'P9', label:'运行检测，查看打码后文本与 403 响应体', note:'动作为「拒绝」时在转发前拦截，不产生 token 与成本', action:'dlp-test-run'},
+    {page:'P10', label:'查看命中事件（事件 ID + 打码片段）', note:'每条事件带调用编号，可回链到明细', action:'nav'},
+    {page:'P11', label:'把误报加入白名单', note:'名单可追溯到来源事件与加入原因', action:'nav'},
+    {page:'P6', label:'回到明细确认拒绝 / 打码记录', note:'状态列区分「被拒 · 命中敏感信息」与「成功 · 已打码」', action:'nav'},
+  ]},
+];
+function openGuide(){
+  openDrawer({
+    title:'演示导引 · 四条链路',
+    desc:'按链路顺序点击步骤即可跳转页面并执行对应用作；演示控制面板可切换空 / 无权限 / 失败三态',
+    body:GUIDE.map((f, fi) => `
+      <div class="guide-flow">
+        <div class="gf-head"><b>${f.title}</b><span>${f.who}</span></div>
+        ${f.steps.map((s, si) => `
+          <div class="step" data-action="guide-step" data-flow="${fi}" data-idx="${si}">
+            <span class="n">${si + 1}</span>
+            <span class="st">${s.label} <span class="pg">${s.page}</span><em>${s.note}</em></span>
+          </div>`).join('')}
+      </div>`).join('') +
+      `<div class="note"><span class="ico">${icon('info', 14)}</span>
+        <span>三条链路分别对应验收：流程 1（A-1/A-3/B-1）· 流程 2（D-1/D-3/G-1）· 流程 3（E-1/E-2/C-2）。</span></div>`,
+    footer:`<button class="btn primary" data-action="close-drawer">关闭导引</button>`,
+  });
+}
+
+/* ============================================================
+   交互处理
+   ============================================================ */
+function copyText(text){
+  if (navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(text).then(() => toast('已复制到剪贴板')).catch(() => toast('复制失败，请手动选中复制', 'warn'));
+  } else {
+    const ta = document.createElement('textarea');
+    ta.value = text; document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); toast('已复制到剪贴板'); } catch(e){ toast('复制失败，请手动选中复制', 'warn'); }
+    ta.remove();
+  }
+}
+function download(name, text){
+  const blob = new Blob(['\ufeff' + text], {type:'text/csv;charset=utf-8'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+  toast('已导出 ' + name);
+}
+function spentOfDept(name){
+  return sumCost(monthCalls().filter(c => c.dept === name && c.status === 'success'));
+}
+function pushPriceVersion(v, source, note, count){
+  const exist = priceVersions.find(x => x.v === v);
+  if (exist){ exist.count = Math.max(exist.count, count); exist.note = note; }
+  else priceVersions.unshift({v, at:'2026-12-23 18:10', source, by:'李衡', count, note});
+}
+function newCallId(){
+  return 'req_20261223_' + (calls.length + 4096).toString(16).padStart(5, '0');
+}
+function addDemoCall(over){
+  const member = members.find(m => m.id === 'm02');
+  const key = keys.find(k => k.memberId === member.id);
+  const model = models.find(m => m.id === 'qwen-plus');
+  let input = 0, output = 0, cache = 0, cost = 0, latency = 11;
+  if (!over){
+    input = 18400; output = 960; cache = 0;
+    cost = Math.round(input / 1000 * model.price.in * 10000) + Math.round(output / 1000 * model.price.out * 10000);
+    latency = 1420;
+  }
+  const c = {
+    id:newCallId(), ts:new Date(2026, 11, 23, 18, 5),
+    memberId:member.id, member:member.name, dept:member.dept,
+    modelId:model.id, vendor:model.vendor, upstream:model.upstream, proto:model.proto,
+    keyAlias:key.alias, input, output, cache, cost,
+    status:over ? 'rejected' : 'success', reason:over ? 'budget' : null,
+    latency, source:'usage', priceVersion:model.priceVersion, priceSnapshot:{...model.price},
+  };
+  calls.unshift(c);
+  return c;
+}
+
+const handlers = {
+  'nav': el => { state.page = el.dataset.page; if (state.page === 'P6') state.p6.page = 1; render(); },
+  'go-home': () => { state.page = 'P1'; state.view = 'normal'; render(); },
+  'reset-view': () => { state.view = 'normal'; render(); },
+  'set-view': el => { state.view = el.dataset.view; render(); },
+  'toggle-demo-panel': () => $('#demo-panel').classList.toggle('collapsed'),
+  'open-guide': openGuide,
+  'close-drawer': closeDrawer,
+  'close-modal': closeModal,
+  'overlay-close': () => {},
+
+  'drill': el => {
+    state.page = el.dataset.target;
+    state.p6.page = 1;
+    if (state.p1dept !== 'all'){ state.p6.dept = state.p1dept; state.p6.member = 'all'; }
+    if (el.dataset.drill === 'rejected') state.p6.status = 'rejected';
+    else if (el.dataset.target === 'P6') state.p6.status = 'all';
+    state.view = 'normal';
+    render();
+  },
+  'p1-range': el => { state.range = el.dataset.range; render(); },
+  'p3-status': el => { state.p3status = el.dataset.status; render(); },
+  'p4-dept': el => { state.p4dept = el.dataset.dept; render(); },
+
+  'p6-range': el => { state.p6.range = el.dataset.range; state.p6.page = 1; render(); },
+  'p6-reset': () => {
+    state.p6 = {dept:'all', member:'all', model:'all', status:'all', range:'month', q:'', page:1};
+    state.view = 'normal'; render();
+  },
+  'p6-page': el => { state.p6.page = Number(el.dataset.page); render(); },
+  'open-call': el => {
+    const c = calls.find(x => x.id === el.dataset.id);
+    if (c) callDrawer(c);
+  },
+  'export-calls': () => {
+    const list = p6Filtered();
+    const head = ['时间','成员','部门','模型','供应商','输入token','输出token','缓存token','成本(元)','计量来源','状态','错误码','耗时(ms)','请求ID','价目表版本'];
+    const rows = list.map(c => [
+      dtStr(c.ts), c.member, c.dept, c.modelId, c.vendor, c.input, c.output, c.cache,
+      (c.cost / 10000).toFixed(4), c.status === 'rejected' ? '' : (c.source === 'estimated' ? '估算' : '上游 usage'),
+      c.status === 'rejected' ? '被拒' : '成功',
+      c.reason === 'budget' ? '429 budget_exceeded' : (c.reason === 'model' ? '403 model_not_granted' : (c.reason === 'key' ? '401 invalid_key' : '')),
+      c.latency, c.id, c.priceVersion || '',
+    ]);
+    const csv = [head, ...rows].map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n')
+      + '\n"说明","内部验证 demo · 金额为人民币，保留 4 位小数；token 千分位；单价版本随明细留存"\n';
+    download('001-LiteLLM-Token_调用明细_2026-12-23.csv', csv);
+  },
+
+  'p7-dim': el => { state.p7.dim = el.dataset.dim; render(); },
+  'p7-range': el => { state.p7.range = el.dataset.range; render(); },
+  'p7-month': () => { state.p7.range = 'month'; state.view = 'normal'; render(); },
+  'p7-drill': el => {
+    const key = el.dataset.key;
+    state.p6 = {dept:'all', member:'all', model:'all', status:'all', range: state.p7.range === 'custom' ? 'month' : state.p7.range, q:'', page:1};
+    if (state.p7.dim === 'dept') state.p6.dept = key;
+    if (state.p7.dim === 'member'){ state.p6.member = key; }
+    if (state.p7.dim === 'model') state.p6.model = key;
+    state.page = 'P6'; state.view = 'normal'; render();
+  },
+  'export-report': () => {
+    const list = p7List();
+    const total = agg(list);
+    const dim = state.p7.dim;
+    let rows = [];
+    if (dim === 'dept'){
+      rows = departments.map(name => {
+        const sub = list.filter(c => c.dept === name); const a = agg(sub);
+        return [name, a.count, a.input, a.output, a.cache, (a.cost / 10000).toFixed(4), ratio(a.cost, total.cost).toFixed(1) + '%'];
+      });
+    } else if (dim === 'member'){
+      rows = groupAgg(list, c => c.memberId).map(g => {
+        const m = members.find(x => x.id === g.key);
+        return [m.name, m.dept, g.count, g.input, g.output, g.cache, (g.cost / 10000).toFixed(4), ratio(g.cost, total.cost).toFixed(1) + '%'];
+      });
+    } else {
+      rows = groupAgg(list, c => c.modelId).map(g => {
+        const m = models.find(x => x.id === g.key);
+        return [m.alias, m.vendor, g.count, g.input, g.output, g.cache, (g.cost / 10000).toFixed(4), ratio(g.cost, total.cost).toFixed(1) + '%'];
+      });
+    }
+    const head = dim === 'dept' ? ['部门','受管调用量','输入token','输出token','缓存token','受管成本(元)','占受管成本']
+      : (dim === 'member' ? ['成员','部门','受管调用量','输入token','输出token','缓存token','受管成本(元)','占受管成本']
+      : ['模型','供应商','受管调用量','输入token','输出token','缓存token','受管成本(元)','占受管成本']);
+    const foot = [
+      ['合计', '', total.count, total.input, total.output, total.cache, (total.cost / 10000).toFixed(4), '100.0%'],
+      [],
+      ['脚注', '单价来自价目表 v2026-12-01（来源日期 2026-12-01）；历史账目按调用时点单价快照计算，改价不追溯。'],
+      ['口径', '内部验证 demo · 仅输出受管调用量与受管成本；金额人民币保留 4 位小数，token 千分位。'],
+    ];
+    const csv = [head, ...rows, ...foot].map(r => r.map(v => `"${String(v === undefined ? '' : v).replace(/"/g, '""')}"`).join(',')).join('\n');
+    download('001-LiteLLM-Token_归因报表_2026-12-23.csv', csv);
+  },
+
+  'open-model': modalModel,
+  'submit-model': () => {
+    const alias = $('#nm-alias').value.trim(), vendor = $('#nm-vendor').value.trim(), upstream = $('#nm-upstream').value.trim();
+    const pin = parseFloat($('#nm-in').value), pout = parseFloat($('#nm-out').value), pcache = parseFloat($('#nm-cache').value);
+    if (!alias || !vendor || !upstream || [pin, pout, pcache].some(v => isNaN(v) || v < 0)){
+      toast('请补全模型信息与三项单价；未录价目表不允许启用', 'warn'); return;
+    }
+    models.push({id:alias, alias, vendor, upstream, proto:'Chat Completions', enabled:true,
+      price:{in:pin, out:pout, cache:pcache}, priceVersion:'v2026-12-23'});
+    pushPriceVersion('v2026-12-23', '手工录入（明细见模型）', '本次新增模型并录入价目表；历史账目不追溯', 1);
+    closeModal(); render(); toast(`模型 ${alias} 已接入并启用，价目表版本 v2026-12-23`);
+  },
+  'open-price': el => modalPrice(el.dataset.id),
+  'submit-price': el => {
+    const m = models.find(x => x.id === el.dataset.id);
+    const pin = parseFloat($('#pr-in').value), pout = parseFloat($('#pr-out').value), pcache = parseFloat($('#pr-cache').value);
+    if ([pin, pout, pcache].some(v => isNaN(v) || v < 0)){ toast('单价需为不小于 0 的数字', 'warn'); return; }
+    m.price = {in:pin, out:pout, cache:pcache};
+    m.priceVersion = 'v2026-12-23';
+    pushPriceVersion('v2026-12-23', '手工改价（明细见模型）', '历史账目按调用时点单价快照保留，不追溯', 1);
+    closeModal(); render();
+    toast('已保存为新版本 v2026-12-23；仅影响之后的调用，历史账目不追溯');
+  },
+  'toggle-model': el => {
+    const m = models.find(x => x.id === el.dataset.id);
+    if (!m.price){ toast('该模型尚未录入价目表，请先补全价目表再启用', 'warn'); modalPrice(m.id); return; }
+    m.enabled = !m.enabled;
+    render();
+    toast(m.enabled ? `模型 ${m.alias} 已启用` : `模型 ${m.alias} 已停用；已产生明细不受影响`);
+  },
+  'open-import': modalImport,
+  'submit-import': () => {
+    const m = models.find(x => x.id === 'qwen-max');
+    m.price = {in:0.0024, out:0.0096, cache:0.0009};
+    m.priceVersion = 'v2026-12-23';
+    pushPriceVersion('v2026-12-23', '导入（CSV，示例文件）', '导入 qwen-max 价目表；可启用该模型', 1);
+    closeModal(); render();
+    toast('已导入 1 条价目表（qwen-max，v2026-12-23）；可在列表启用');
+  },
+
+  'open-key': modalKey,
+  'submit-key': () => {
+    const alias = $('#ky-alias').value.trim();
+    const memberId = $('#ky-member').value;
+    const picked = [...document.querySelectorAll('#ky-models input:checked')].map(x => x.value);
+    const expires = $('#ky-expires').value;
+    const budget = parseFloat($('#ky-budget').value);
+    if (!alias){ toast('请填写密钥别名', 'warn'); return; }
+    if (!picked.length){ toast('请至少选择一个可用模型', 'warn'); return; }
+    if (!expires || isNaN(budget) || budget <= 0){ toast('请填写有效期与月预算（大于 0）', 'warn'); return; }
+    const m = members.find(x => x.id === memberId);
+    const k = {id:'k' + Math.random().toString(16).slice(2, 6), alias, memberId, models:picked, status:'active',
+      created:'2026-12-23', expires, budget:Math.round(budget * 10000)};
+    keys.push(k);
+    const auth = 'sk-demo-' + Math.random().toString(36).slice(2, 12) + Math.random().toString(36).slice(2, 12);
+    render();
+    modalKeyResult(auth, {alias, member:m.name, dept:m.dept, models:picked, expires, budget:Math.round(budget * 10000)});
+  },
+  'copy-key': () => copyText($('#ky-full').textContent),
+  'revoke-key': el => modalRevoke(el.dataset.id),
+  'confirm-revoke': el => {
+    const k = keys.find(x => x.id === el.dataset.id);
+    k.status = 'revoked';
+    closeModal(); render();
+    toast(`密钥 ${k.alias} 已吊销，新请求立即被拒（401）；在途请求不中断`);
+  },
+
+  'open-dept': modalDept,
+  'submit-dept': () => {
+    const name = $('#dp-name').value.trim();
+    if (!name){ toast('请填写部门名称', 'warn'); return; }
+    if (departments.includes(name)){ toast('该部门已存在', 'warn'); return; }
+    departments.push(name);
+    deptBudgets.push({name, budget:50000, threshold:80, period:'自然月 · 2026-12-01 起', origBudget:null});
+    state.p4dept = name;
+    closeModal(); render(); toast(`部门「${name}」已新增，请为其设置月预算`);
+  },
+  'open-member': modalMember,
+  'submit-member': () => {
+    const name = $('#mb-name').value.trim(), dept = $('#mb-dept').value, role = $('#mb-role').value;
+    if (!name){ toast('请填写成员姓名', 'warn'); return; }
+    const id = 'm' + (members.length + 1);
+    members.push({id, name, dept, role});
+    statesyncMemberBudget(id);
+    closeModal(); render(); toast(`成员「${name}」已加入 ${dept}，下一步可签发密钥`);
+  },
+  'open-transfer': el => modalTransfer(el.dataset.id),
+  'submit-transfer': el => {
+    const m = members.find(x => x.id === el.dataset.id);
+    const to = $('#tf-dept').value;
+    const from = m.dept;
+    m.dept = to;
+    state.p4dept = to;
+    closeModal(); render();
+    toast(`${m.name} 已从 ${from} 调至 ${to}；历史账目仍记在 ${from}`);
+  },
+
+  'adjust-budget': el => {
+    if (state.role === 'dept'){ toast('仅管理员可调整预算；部门负责人可查看本部门使用情况', 'warn'); return; }
+    modalBudget(el.dataset.kind, el.dataset.name);
+  },
+  'submit-budget': el => {
+    const kind = el.dataset.kind, name = el.dataset.name;
+    const amount = parseFloat($('#bg-amount').value);
+    const th = parseInt($('#bg-threshold').value, 10);
+    if (isNaN(amount) || amount <= 0){ toast('预算金额需大于 0', 'warn'); return; }
+    const scaled = Math.round(amount * 10000);
+    if (kind === 'dept'){
+      const d = deptBudgets.find(x => x.name === name);
+      if (!d) return;
+      d.budget = scaled; if (!isNaN(th)) d.threshold = Math.min(100, Math.max(1, th));
+      if (name === '研发部'){ state.demo = {step:0, origBudget:null, lastRejectedId:null, lastSuccessId:null}; }
+      toast(`${name} 月预算已更新为 ${money(scaled)}，立即生效`);
+    } else if (kind === 'member'){
+      const b = memberBudgets.find(x => x.memberId === name);
+      if (!b) return;
+      b.budget = scaled; if (!isNaN(th)) b.threshold = Math.min(100, Math.max(1, th));
+      toast(`成员预算已更新为 ${money(scaled)}，立即生效`);
+    } else {
+      globalBudget = scaled;
+      toast(`全局月预算已更新为 ${money(scaled)}，立即生效`);
+    }
+    closeModal(); render();
+  },
+
+  'demo-lower': () => {
+    const d = deptBudgets.find(x => x.name === '研发部');
+    const spent = spentOfDept('研发部');
+    state.demo.origBudget = d.budget;
+    d.budget = Math.max(10000, Math.round((spent - 30000) / 10000) * 10000);
+    state.demo.step = 1; state.demo.lastRejectedId = null; state.demo.lastSuccessId = null;
+    render();
+    toast('研发部预算已调到低于本月已花费（' + money(d.budget) + ' < ' + money(spent) + '），下一次调用将被拒绝', 'warn');
+  },
+  'demo-call': () => {
+    const d = deptBudgets.find(x => x.name === '研发部');
+    const over = spentOfDept('研发部') >= d.budget;
+    const c = addDemoCall(over);
+    if (over){
+      state.demo.step = 2; state.demo.lastRejectedId = c.id;
+      render();
+      toast('调用被拒：429 预算超限 · 请求 ID ' + c.id + '（账目未产生 token 成本）', 'bad');
+    } else {
+      state.demo.step = 4; state.demo.lastSuccessId = c.id;
+      render();
+      toast('调用成功；成本 ' + money(c.cost) + ' 已记账');
+    }
+  },
+  'demo-429': () => {
+    const c = calls.find(x => x.id === state.demo.lastRejectedId);
+    if (c) modal429(c);
+  },
+  'demo-restore': () => {
+    const d = deptBudgets.find(x => x.name === '研发部');
+    d.budget = state.demo.origBudget || d.budget;
+    const c = addDemoCall(false);
+    state.demo.step = 4; state.demo.lastSuccessId = c.id;
+    render();
+    toast('预算已上调至 ' + money(d.budget) + '，再次调用成功；成本 ' + money(c.cost) + ' 已记账');
+  },
+  'goto-rejected': () => {
+    state.page = 'P6'; state.view = 'normal';
+    state.p6 = {dept:'研发部', member:'all', model:'all', status:'rejected', range:'today', q:'', page:1};
+    closeModal(); render();
+  },
+
+  'show-curl': modalCurl,
+  'as-dept': () => {
+    state.role = 'dept'; state.page = 'P7'; state.view = 'normal';
+    state.p1dept = 'all';
+    render();
+    toast('已切换为部门负责人视角：仅可见研发部数据');
+  },
+  'guide-step': el => {
+    const f = Number(el.dataset.flow), i = Number(el.dataset.idx);
+    const step = GUIDE[f].steps[i];
+    closeDrawer();
+    if (step.action === 'as-dept') state.role = 'dept';
+    state.page = step.page; state.view = 'normal';
+    render();
+    if (step.action && step.action !== 'as-dept'){
+      setTimeout(() => { const fn = handlers[step.action]; if (fn) fn(); }, 120);
+    }
+  },
+  /* ---------- 内容防泄漏（P9 / P10 / P11） ---------- */
+  'p9-dir': el => { state.p9.dir = el.dataset.dir; render(); },
+  'p10-dir': el => { state.p10.dir = el.dataset.dir; render(); },
+  'p10-status': el => { state.p10.status = el.dataset.status; render(); },
+  'p11-tab': el => { state.p11.tab = el.dataset.tab; state.p11.q = ''; render(); },
+  'dlp-rule-new': () => modalDlpRule(null),
+  'dlp-rule-edit': el => modalDlpRule(el.dataset.id),
+  'dlp-rule-toggle': el => {
+    const r = dlpRules.find(x => x.id === el.dataset.id);
+    if (!r) return;
+    r.enabled = !r.enabled;
+    render();
+    toast(`规则「${r.name}」已${r.enabled ? '启用' : '停用'}${r.enabled ? '，立即参与检测' : '，不再参与检测'}`);
+  },
+  'dlp-rule-del': el => modalRuleDelete(el.dataset.id),
+  'dlp-rule-del-confirm': el => {
+    const i = dlpRules.findIndex(x => x.id === el.dataset.id);
+    if (i < 0) return;
+    const name = dlpRules[i].name;
+    dlpRules.splice(i, 1);
+    closeModal(); render();
+    toast(`规则「${name}」已删除；历史事件与操作记录保留`, 'warn');
+  },
+  'dlp-rule-save': el => {
+    const id = el.dataset.id;
+    const name = $('#dr-name').value.trim();
+    const kind = $('#dr-kind').value, dir = $('#dr-dir').value, method = $('#dr-method').value;
+    const action = $('#dr-action').value, level = $('#dr-level').value;
+    const setId = $('#dr-set').value, expr = $('#dr-expr').value.trim();
+    if (!name){ toast('请填写规则名称', 'warn'); return; }
+    if (dir === 'out' && action === 'block'){ toast('出向规则本期只支持告警/放行，请调整动作', 'warn'); return; }
+    if (method === 'regex' && !expr){ toast('选择「正则表达式」时需填写表达式', 'warn'); return; }
+    if (id){
+      const r = dlpRules.find(x => x.id === id);
+      Object.assign(r, {name, kind, dir, method, action, level, setId, expr});
+    } else {
+      const max = dlpRules.reduce((m, r) => Math.max(m, Number(r.id.slice(1)) || 0), 0);
+      dlpRules.push({id:'R' + String(max + 1).padStart(2, '0'), name, kind, dir, method, setId, action, level, expr,
+        enabled:true, hits:0, note:'新增规则'});
+    }
+    closeModal(); render();
+    toast(`规则「${name}」已保存，立即生效`);
+  },
+  'dlp-word-manage': el => openWordDrawer(el.dataset.id),
+  'dlp-word-add': el => {
+    const inp = document.getElementById('ws-add-' + el.dataset.id);
+    if (inp) inp.focus();
+  },
+  'dlp-word-add-one': el => {
+    const setId = el.dataset.id;
+    const inp = document.getElementById('ws-add-' + setId);
+    const w = dlpWordSets.find(x => x.id === setId);
+    const v = inp ? inp.value.trim() : '';
+    if (!v){ toast('请输入词条内容', 'warn'); return; }
+    if (w.entries.includes(v)){ toast('该词条已存在', 'warn'); return; }
+    w.entries.push(v);
+    openWordDrawer(setId); render();
+    toast(`已添加词条「${v}」到 ${w.name}`);
+  },
+  'dlp-word-del': el => {
+    const setId = el.dataset.id, word = el.dataset.word;
+    const w = dlpWordSets.find(x => x.id === setId);
+    if (!w) return;
+    w.entries.splice(w.entries.indexOf(word), 1);
+    openWordDrawer(setId); render();
+    toast(`已删除词条「${word}」`, 'warn');
+  },
+  'dlp-test-sample': () => {
+    state.p9.testIn = '请把客户张伟（身份证 11010519491231002X，手机 13812346621、15900002077）的开户资料整理成一段话，并把「报价单模板V3」里的折扣说明一起带上。';
+    state.p9.testOut = '已为您整理：客户张伟，订单 20261223001，本产品保本保息、稳赚不赔，可放心推荐。';
+    render();
+    toast('已填入示例文本，点击「运行检测」查看结果');
+  },
+  'dlp-test-run': () => {
+    const inEl = $('#dlp-in'), outEl = $('#dlp-out');
+    state.p9.testIn = inEl ? inEl.value : '';
+    state.p9.testOut = outEl ? outEl.value : '';
+    const host = $('#dlp-test-out');
+    if (host) host.innerHTML = dlpTestHTML();
+  },
+  'dlp-event-open': el => eventDrawer(el.dataset.id),
+  'dlp-event-dispose': el => { closeDrawer(); setTimeout(() => modalDlpDispose(el.dataset.id), 120); },
+  'dlp-dispose-submit': el => {
+    const e = dlpEvents.find(x => x.id === el.dataset.id);
+    if (!e) return;
+    const picked = document.querySelector('input[name="dp-kind"]:checked');
+    const kind = picked ? picked.value : 'confirm';
+    const reason = $('#dp-reason').value.trim();
+    if (!reason){ toast('请填写处置说明', 'warn'); return; }
+    const expSel = $('#dp-expire').value;
+    const expire = expSel === '永久' ? '永久' : addDaysKey(Number(expSel));
+    e.handledBy = '李衡';
+    e.handledAt = new Date(2026, 11, 23, 18, 20);
+    if (kind === 'confirm'){
+      e.status = '已处置';
+      toast(`事件 ${e.id} 已标记为已处置`);
+    } else if (kind === 'white'){
+      e.status = '已忽略';
+      dlpLists.white.unshift({id:'W-' + String(dlpLists.white.length + 1).padStart(2, '0'),
+        kind:'成员', value:`${e.member}（${e.dept}）`, from:e.id, reason, by:'李衡', at:'2026-12-23 18:20', expire});
+      toast(`已判定误报并加入白名单：${e.member}（${expire}）`, 'warn');
+    } else {
+      e.status = '已处置';
+      dlpLists.black.unshift({id:'B-' + String(dlpLists.black.length + 1).padStart(2, '0'),
+        kind:'事件 ID', value:e.id, from:e.id, reason, by:'李衡', at:'2026-12-23 18:20', expire});
+      toast(`已加入黑名单：${e.id}（${expire}）`, 'warn');
+    }
+    closeModal(); render();
+  },
+  'dlp-locate': el => {
+    const e = dlpEvents.find(x => x.id === el.dataset.id);
+    if (!e) return;
+    const c = calls.find(x => x.id === e.callId);
+    closeDrawer();
+    state.page = 'P6'; state.view = 'normal';
+    state.p6 = {dept:'all', member:'all', model:'all', status:'all', range:'month', q:e.callId, page:1};
+    render();
+    if (c) setTimeout(() => callDrawer(c), 80);
+  },
+  'p11-new': () => modalListEntry(state.p11.tab, null),
+  'p11-save': el => {
+    const tab = state.p11.tab, id = el.dataset.id;
+    const kind = $('#le-kind').value, value = $('#le-value').value.trim();
+    const reason = $('#le-reason').value.trim(), expSel = $('#le-expire').value;
+    const expire = expSel === '永久' ? '永久' : addDaysKey(Number(expSel));
+    if (!value){ toast('请填写特征值', 'warn'); return; }
+    if (!reason){ toast('请填写加入原因', 'warn'); return; }
+    if (id){
+      const r = dlpLists[tab].find(x => x.id === id);
+      Object.assign(r, {kind, value, reason, expire});
+    } else {
+      dlpLists[tab].unshift({id:(tab === 'white' ? 'W-' : 'B-') + String(dlpLists[tab].length + 1).padStart(2, '0'),
+        kind, value, from:'—', reason, by:'李衡', at:'2026-12-23 18:20', expire});
+    }
+    closeModal(); render();
+    toast(`已保存「${value}」到${tab === 'white' ? '白名单' : '黑名单'}`);
+  },
+  'p11-del': el => modalListRemove(state.p11.tab, el.dataset.id),
+  'p11-del-confirm': el => {
+    const tab = el.dataset.tab, id = el.dataset.id;
+    const list = dlpLists[tab];
+    const i = list.findIndex(x => x.id === id);
+    if (i < 0) return;
+    const v = list[i].value;
+    list.splice(i, 1);
+    closeModal(); render();
+    toast(`已从${tab === 'white' ? '白名单' : '黑名单'}移出「${v}」`, 'warn');
+  },
+
+  'copy-req': el => copyText(el.dataset.id),
+};
+function statesyncMemberBudget(id){
+  const spent = sumCost(monthCalls().filter(c => c.memberId === id && c.status === 'success'));
+  memberBudgets.push({memberId:id, budget:Math.max(10000, Math.round(spent / 0.5 / 10000) * 10000), threshold:80});
+}
+
+/* ============================================================
+   事件绑定与启动
+   ============================================================ */
+document.addEventListener('click', e => {
+  if (e.target.classList && e.target.classList.contains('overlay')){ closeModal(); closeDrawer(); return; }
+  const el = e.target.closest('[data-action]');
+  if (!el || el.disabled) return;
+  const fn = handlers[el.dataset.action];
+  if (fn){ e.preventDefault(); fn(el, e); }
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape'){ closeModal(); closeDrawer(); }
+});
+document.addEventListener('change', e => {
+  const t = e.target;
+  if (t.id === 'role'){
+    state.role = t.value;
+    state.p1dept = 'all';
+    state.p6.dept = 'all'; state.p6.member = 'all';
+    state.p7.range = 'month';
+    render();
+    return;
+  }
+  const f = t.dataset ? t.dataset.filter : null;
+  if (!f) return;
+  if (f === 'p1-dept') state.p1dept = t.value;
+  if (f === 'p6-dept'){
+    state.p6.dept = t.value;
+    if (t.value !== 'all' && state.p6.member !== 'all'){
+      const m = members.find(x => x.id === state.p6.member);
+      if (!m || m.dept !== t.value) state.p6.member = 'all';
+    }
+    state.p6.page = 1;
+  }
+  if (f === 'p6-member'){ state.p6.member = t.value; state.p6.page = 1; }
+  if (f === 'p6-model'){ state.p6.model = t.value; state.p6.page = 1; }
+  if (f === 'p6-status'){ state.p6.status = t.value; state.p6.page = 1; }
+  if (f === 'p6-q'){ state.p6.q = t.value; state.p6.page = 1; }
+  if (f === 'p7-from'){ state.p7.from = t.value; }
+  if (f === 'p7-to'){ state.p7.to = t.value; }
+  if (f === 'p9-q'){ state.p9.q = t.value; }
+  if (f === 'p10-kind'){ state.p10.kind = t.value; }
+  if (f === 'p10-level'){ state.p10.level = t.value; }
+  if (f === 'p10-q'){ state.p10.q = t.value; }
+  if (f === 'p11-q'){ state.p11.q = t.value; }
+  render();
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && e.target && e.target.id === 'p6-q'){
+    state.p6.q = e.target.value; state.p6.page = 1; render();
+  }
+});
+document.addEventListener('change', e => {
+  const box = e.target.closest ? e.target.closest('#ky-models input') : null;
+  if (box){ box.closest('.check').classList.toggle('on', box.checked); }
+});
+
+(function initFromUrl(){
+  const q = new URLSearchParams(location.search);
+  const p = (q.get('page') || '').toUpperCase();
+  if (PAGES.some(x => x.id === p)) state.page = p;
+  const r = q.get('role');
+  if (r && ROLES[r]) state.role = r;
+  const v = q.get('view');
+  if (['normal','empty','denied','error'].includes(v)) state.view = v;
+})();
+render();
+})();
+</script>
+</body>
+</html>
