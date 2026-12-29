@@ -1,0 +1,19 @@
+# 运行时与构建产物
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# 前端依赖与构建产物（镜像内构建；本地需 npm install && npm run build）
+web/node_modules/
+web/dist/
+
+# 自检报告（python -m gov.selfcheck 生成）
+reports/
+
+# 本地/部署密钥，真实密钥只写在 .env，不提交
+.env
+deploy/.env
+deploy/data/
+.deploy.prev

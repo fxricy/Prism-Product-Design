@@ -1,0 +1,30 @@
+server:
+  console_port: 8080
+  gateway_port: 4000
+  timezone: Asia/Shanghai
+  env_label: demo            # demo | prod
+
+retention:
+  calls_days: 180
+  events_days: 180
+  audit_days: 365            # 0 表示不自动清理
+
+dlp:
+  scan_max_bytes: 131072     # 单请求扫描上限 128 KB
+  timeout_ms: 2000           # 整次检测预算
+  regex_timeout_ms: 100      # 单条正则超时
+  fail_mode: open            # open | closed
+
+session:
+  default_ban_minutes: 30
+  fingerprint_ban_minutes: 15
+  idle_timeout_minutes: 30
+
+behavior:
+  work_hours: "09:00-19:00"
+  work_days: "1-5"
+  baseline_days: 7
+
+quota:
+  default_unit: token        # token | request
+  period: calendar_month

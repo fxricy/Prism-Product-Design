@@ -1,0 +1,26 @@
+# ---- 控制台 + 控制面 API（含 Vue 构建产物） ----
+FROM node:20-alpine AS web
+WORKDIR /web
+COPY web/package.json web/package-lock.json* ./
+RUN npm ci --omit=dev=false || npm install
+COPY web/ ./
+RUN npm run build
+
+FROM python:3.11-slim AS base
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    TZ=Asia/Shanghai \
+    PIP_NO_CACHE_DIR=1
+WORKDIR /app
+COPY pyproject.toml /app/
+COPY src /app/src
+COPY deploy /app/deploy
+RUN pip install --no-cache-dir . && \
+    addgroup --system --gid 10001 gov && \
+    adduser --system --uid 10001 --gid gov gov
+COPY --from=web /web/dist /app/web/dist
+RUN mkdir -p /app/reports && chown -R gov:gov /app
+USER 10001
+EXPOSE 8080
+HEALTHCHECK --interval=30s --timeout=5s --retries=3 CMD python -c "import urllib.request,sys;sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/healthz').status==200 else 1)"
+CMD ["uvicorn", "gov.admin.app:app", "--host", "0.0.0.0", "--port", "8080"]

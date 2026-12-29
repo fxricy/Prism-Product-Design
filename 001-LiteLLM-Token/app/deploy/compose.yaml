@@ -1,0 +1,126 @@
+name: 001-litellm-token
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-gov}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-gov}
+      POSTGRES_DB: ${POSTGRES_DB:-gov}
+      TZ: ${TZ:-Asia/Shanghai}
+    volumes:
+      - ./data/postgres:/var/lib/postgresql/data
+      - ./scripts/init-db.sh:/docker-entrypoint-initdb.d/10-init-db.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-gov} -d ${POSTGRES_DB:-gov}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [internal]
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:-gov}", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a ${REDIS_PASSWORD:-gov} ping | grep PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [internal]
+    restart: unless-stopped
+
+  litellm:
+    image: ${LITELLM_IMAGE:-ghcr.io/berriai/litellm:main-stable}
+    command: ["--config", "/app/config/litellm.generated.yaml", "--port", "4001", "--host", "0.0.0.0"]
+    environment:
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:-sk-gov-master-change-me}
+      LITELLM_SALT_KEY: ${LITELLM_SALT_KEY:-sk-gov-salt-change-me}
+      DATABASE_URL: ${LITELLM_DATABASE_URL:-postgresql://gov:gov@postgres:5432/litellm}
+      STORE_MODEL_IN_DB: "True"
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      DASHSCOPE_API_KEY: ${DASHSCOPE_API_KEY:-}
+      TZ: ${TZ:-Asia/Shanghai}
+    volumes:
+      - ./config:/app/config:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:4001/health/liveliness').status==200 else 1)\""]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    networks: [internal]
+    restart: unless-stopped
+
+  gov-admin:
+    image: ${GOV_IMAGE:-gov-admin:0.1.0}
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.admin
+    command: ["uvicorn", "gov.admin.app:app", "--host", "0.0.0.0", "--port", "8080", "--proxy-headers"]
+    env_file: [.env]
+    environment:
+      GOV_STATIC_DIR: /app/web/dist
+      GOV_CONFIG_FILE: /app/deploy/config/config.yaml
+    ports:
+      - "${GOV_CONSOLE_PORT:-8080}:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/healthz').status==200 else 1)\""]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+    networks: [edge, internal]
+    restart: unless-stopped
+
+  gov-gateway:
+    image: ${GOV_GATEWAY_IMAGE:-gov-gateway:0.1.0}
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.gateway
+    command: ["uvicorn", "gov.gateway.app:app", "--host", "0.0.0.0", "--port", "4000", "--proxy-headers"]
+    env_file: [.env]
+    environment:
+      GOV_CONFIG_FILE: /app/deploy/config/config.yaml
+    ports:
+      - "${GOV_GATEWAY_PORT:-4000}:4000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      litellm:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:4000/healthz').status==200 else 1)\""]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+    networks: [edge, internal]
+    restart: unless-stopped
+
+  gov-worker:
+    image: ${GOV_IMAGE:-gov-admin:0.1.0}
+    command: ["python", "-m", "gov.worker"]
+    env_file: [.env]
+    environment:
+      GOV_CONFIG_FILE: /app/deploy/config/config.yaml
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks: [internal]
+    restart: unless-stopped
+
+networks:
+  edge:
+  internal:
+    internal: true

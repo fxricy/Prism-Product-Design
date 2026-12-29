@@ -1,0 +1,4 @@
+model,input_per_1m,output_per_1m,cache_per_1m
+gpt-4o-mini,1.10,4.40,0.55
+deepseek-chat,1.00,2.00,0.50
+qwen-plus,0.80,2.00,0.40
