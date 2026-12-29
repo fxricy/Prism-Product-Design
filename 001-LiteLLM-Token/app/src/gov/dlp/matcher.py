@@ -174,7 +174,11 @@ def _match_rule(rule, text: str, timeout: float) -> tuple[int, int, str] | None:
     if ac is not None:
         hits = ac.iter_matches(text)
         best: tuple[int, int, str] | None = None
-        for start, end, (_rule_id, word) in hits:
+        # 同类型规则共用自动机，必须按 rule_id 过滤，否则命中会串到排序靠前的规则（DEF-002）
+        rule_id = id(rule)
+        for start, end, (hit_rule_id, word) in hits:
+            if hit_rule_id != rule_id:
+                continue
             if best is None or start < best[0]:
                 best = (start, end, word)
         return best

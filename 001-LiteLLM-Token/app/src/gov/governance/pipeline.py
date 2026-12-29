@@ -158,18 +158,14 @@ def _behavior_ctx(prep: Prepared) -> dict[str, Any]:
     }
 
 
-_tier_cache: dict[str, tuple[float, str]] = {}
-
-
-async def _model_tier(session: AsyncSession, model: str) -> str:
-    cached = _tier_cache.get(model)
-    if cached and (time.time() - cached[0]) < 60:
-        return cached[1]
-    tier = (
-        await session.execute(select(Channel.model_tier).where(Channel.public_name == model))
-    ).scalar_one_or_none() or "standard"
-    _tier_cache[model] = (time.time(), tier)
-    return tier
+async def _channel_state(session: AsyncSession, model: str) -> tuple[str | None, str]:
+    """直查通道状态与档位：停用需立即生效，不走缓存（DEF-003）。"""
+    row = (
+        await session.execute(select(Channel.status, Channel.model_tier).where(Channel.public_name == model))
+    ).first()
+    if row is None:
+        return None, "standard"
+    return row[0], row[1] or "standard"
 
 
 async def prepare(session: AsyncSession, prep: Prepared) -> None:
@@ -185,7 +181,15 @@ async def prepare(session: AsyncSession, prep: Prepared) -> None:
             model=prep.model,
             allowed_models=principal.allowed_models,
         )
-    prep.model_tier = await _model_tier(session, prep.model)
+    channel_status, tier = await _channel_state(session, prep.model)
+    prep.model_tier = tier
+    if channel_status is not None and channel_status != "active":
+        raise ModelNotAllowed(
+            f"模型 {prep.model} 已停用，暂不可调用",
+            model=prep.model,
+            reason="model_disabled",
+            channel_status=channel_status,
+        )
 
     stage = time.perf_counter()
     black, white = await list_engine.check(prep.ip, principal.account_id, principal.dept_code, [principal.key_alias])
@@ -362,6 +366,8 @@ async def prepare(session: AsyncSession, prep: Prepared) -> None:
             severity=hit.severity,
             subject_type=subject_type,
             subject_label=subject_label,
+            scenario_code=hit.code,
+            scenario_name=hit.name,
             detail={**hit.as_detail(), "session_id": prep.session_id},
             member_id=principal.member_id,
             dept_id=principal.dept_id,

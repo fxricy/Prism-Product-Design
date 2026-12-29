@@ -225,11 +225,11 @@ function renderChart(points: any[]) {
       data: points.map((item) => item.label),
       axisLine: { lineStyle: { color: '#E8E5DF' } },
       axisTick: { show: false },
-      axisLabel: { color: '#8B918C', fontSize: 11.5 }
+      axisLabel: { color: '#6B726D', fontSize: 11.5 }
     },
     yAxis: [
-      { type: 'value', splitLine: { lineStyle: { color: '#F1EEE8' } }, axisLabel: { color: '#8B918C', fontSize: 11.5 } },
-      { type: 'value', splitLine: { show: false }, axisLabel: { color: '#8B918C', fontSize: 11.5 } }
+      { type: 'value', splitLine: { lineStyle: { color: '#F1EEE8' } }, axisLabel: { color: '#6B726D', fontSize: 11.5 } },
+      { type: 'value', splitLine: { show: false }, axisLabel: { color: '#6B726D', fontSize: 11.5 } }
     ],
     series: [
       {

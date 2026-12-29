@@ -8,8 +8,12 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import base64
+import csv
+import io
 import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -46,6 +50,30 @@ def wait_until(fn, timeout: float = 30.0, interval: float = 1.5):
             return last
         time.sleep(interval)
     return last
+
+
+def pg_execute(sql: str, *params: Any) -> bool:
+    """直连治理库做小范围数据订正（仅自测用于模拟跨月等场景）。"""
+    url = os.environ.get("GOV_DATABASE_URL", "")
+    if not url:
+        return False
+    dsn = url.replace("postgresql+asyncpg://", "postgresql://")
+
+    async def run() -> None:
+        import asyncpg
+
+        conn = await asyncpg.connect(dsn)
+        try:
+            await conn.execute(sql, *params)
+        finally:
+            await conn.close()
+
+    try:
+        asyncio.run(run())
+        return True
+    except Exception as exc:  # noqa: BLE001
+        print("  数据库订正失败：", str(exc)[:120])
+        return False
 
 
 def main() -> int:
@@ -183,6 +211,53 @@ def main() -> int:
     r = chat(args.gateway, secret, f"请转述 __echo_b64__:{payload_alert}", session_id="SESS-OUT2")
     check(r.status_code == 200 and r.headers.get("X-DLP-Result", "").endswith("out=alert"), "B-4 出向规则告警", f"{r.status_code} dlp={r.headers.get('X-DLP-Result')}")
 
+    # ---------------------------------------------------------------- B-5 多关键词规则归属（DEF-002）
+    rules_root = Path(__file__).resolve().parents[1] / "deploy" / "rules" / "default_rules.md"
+    default_md = rules_root.read_text(encoding="utf-8")
+    keyword_md = default_md + (
+        "\n\n## R-902 自测关键词告警\n"
+        "- 类别: 违规内容\n"
+        "- 方向: 入向\n"
+        "- 动作: 告警\n"
+        "- 级别: 中\n"
+        "- 匹配方式: 关键词\n"
+        "- 表达式: QA-ALERT-TOKEN-902\n"
+        "- 说明: 与 R-007 共用关键词自动机，用于归属回归\n"
+    )
+    kw_import = client.post(
+        "/api/admin/v1/rules/import",
+        json={"content": keyword_md, "filename": "qa_keyword.md", "mode": "overwrite", "force": True},
+    )
+    if kw_import.status_code != 200:
+        print("关键词规则导入失败", kw_import.status_code, kw_import.text[:300])
+        return 2
+    kw_version = kw_import.json()
+    client.post(f"/api/admin/v1/rules/versions/{kw_version['id']}/activate")
+    trial = client.post("/api/admin/v1/rules/test-run", json={"text": "QA-ALERT-TOKEN-902", "direction": "in"}).json()
+    trial_codes = [item["code"] for item in trial.get("matched", [])]
+    check(
+        trial_codes == ["R-902"] and trial.get("action") == "alert",
+        "M2-6 规则试跑按 rule_id 归属",
+        f"matched={trial_codes} action={trial.get('action')}",
+    )
+
+    def keyword_alert() -> bool:
+        resp = chat(args.gateway, secret, "QA-ALERT-TOKEN-902", session_id="SESS-KW")
+        return resp.status_code == 200 and "in=alert" in resp.headers.get("X-DLP-Result", "")
+
+    kw_ok = wait_until(keyword_alert, timeout=40)
+    r = chat(args.gateway, secret, "QA-ALERT-TOKEN-902", session_id="SESS-KW")
+    check(
+        bool(kw_ok) and r.status_code == 200,
+        "B-5 关键词告警规则不被阻断规则吞掉",
+        f"{r.status_code} rule={r.json().get('error', {}).get('rule_id')} dlp={r.headers.get('X-DLP-Result')}",
+    )
+    restored = client.post(
+        "/api/admin/v1/rules/import",
+        json={"content": default_md, "filename": "default_rules.md", "mode": "overwrite", "force": True},
+    ).json()
+    client.post(f"/api/admin/v1/rules/versions/{restored['id']}/activate")
+
     # ---------------------------------------------------------------- D 黑白名单
     client.post("/api/admin/v1/lists", json={"side": "block", "object_type": "account", "object_value": f"e2e{suffix}@corp", "reason": "自测黑名单"})
 
@@ -243,20 +318,24 @@ def main() -> int:
         return 2
     scenario_id = scenario.json()["id"]
     client.post(f"/api/admin/v1/behaviors/scenarios/{scenario_id}/toggle", json={"enabled": True})
+    # 网关的行为场景缓存 TTL 30s，等待生效后再压测，保证计数从第 1 次开始
+    time.sleep(32)
     codes = []
     behavior_body: dict[str, Any] = {}
-    deadline = time.time() + 40
-    index = 0
-    while time.time() < deadline and len(codes) < 40:
+    for index in range(6):
         resp = chat(args.gateway, secret, f"压测请求 {index}", session_id=f"SESS-BEHAVIOR-{index}")
         codes.append(resp.status_code)
-        index += 1
         if resp.status_code == 403:
             behavior_body = resp.json()["error"]
             break
-        time.sleep(0.5)
-    behavior_ok = 403 in codes and behavior_body.get("code") == "behavior_blocked"
-    check(behavior_ok, "C-1 行为阈值阻断", f"状态序列={codes} code={behavior_body.get('code') if 403 in codes else '-'}")
+        time.sleep(0.4)
+    behavior_ok = (
+        codes[:4] == [200, 200, 200, 200]
+        and len(codes) >= 5
+        and codes[4] == 403
+        and behavior_body.get("code") == "behavior_blocked"
+    )
+    check(behavior_ok, "C-1 行为阈值边界（第 5 次阻断）", f"状态序列={codes} code={behavior_body.get('code') if 403 in codes else '-'}")
 
     bans = client.get("/api/admin/v1/sessions/bans").json()["items"]
     active_bans = [item for item in bans if item["status"] == "active" and str(item["key_alias"] or "") == key_data["key_alias"]]
@@ -314,6 +393,99 @@ def main() -> int:
     r = chat(args.gateway, secret, "额度恢复后调用", session_id="SESS-DEPT")
     check(r.status_code == 200, "额度恢复后可用", str(r.status_code))
 
+    # ---------------------------------------------------------------- DEF-001 自然耗尽 / 跨月重置
+    nat = client.post(
+        "/api/admin/v1/keys",
+        json={
+            "member_id": member_id,
+            "purpose": "自测 · 自然耗尽",
+            "allowed_models": ["gpt-4o-mini"],
+            "quota": {"unit": "token", "limit": 1},
+            "expires_at": "2027-12-31",
+        },
+    )
+    if nat.status_code != 200:
+        print("自然耗尽私钥发放失败", nat.status_code, nat.text[:300])
+        return 2
+    nat_data = nat.json()
+    nat_secret, nat_id = nat_data["secret"], nat_data["id"]
+    r1 = chat(args.gateway, nat_secret, "自然耗尽第一次调用", session_id="SESS-NAT")
+    r2 = chat(args.gateway, nat_secret, "自然耗尽第二次调用", session_id="SESS-NAT")
+    body = r2.json().get("error", {})
+    check(
+        r1.status_code == 200 and r2.status_code == 429 and body.get("code") == "quota_key",
+        "M1-3 自然耗尽返回 429 quota_key",
+        f"{r1.status_code}→{r2.status_code} {body.get('code')} used={body.get('quota_used')}/{body.get('quota_total')}",
+    )
+    rolled = pg_execute("UPDATE api_keys SET period = $1 WHERE id = $2::text::uuid", "2000-01", nat_id)
+    r3 = chat(args.gateway, nat_secret, "跨月后调用", session_id="SESS-NAT")
+    check(rolled and r3.status_code == 200, "M1-6 跨月惰性重置恢复可用", f"period→2000-01 后 {r3.status_code}")
+
+    # ---------------------------------------------------------------- DEF-003 停用模型
+    ch_name = f"qa2-model-{suffix}"
+    ch = client.post(
+        "/api/admin/v1/channels",
+        json={"public_name": ch_name, "vendor": "openai", "upstream_model": "openai/gpt-4o-mini", "status": "active"},
+    )
+    ch_id = ch.json().get("id") if ch.status_code == 200 else None
+    ck = client.post(
+        "/api/admin/v1/keys",
+        json={
+            "member_id": member_id,
+            "purpose": "自测 · 停用模型",
+            "allowed_models": [ch_name],
+            "quota": {"unit": "token", "limit": 1_000_000},
+            "expires_at": "2027-12-31",
+        },
+    )
+    ck_data = ck.json()
+    ck_secret = ck_data["secret"]
+    before_disable = chat(args.gateway, ck_secret, "停用前调用", session_id="SESS-CH", model=ch_name)
+    client.patch(f"/api/admin/v1/channels/{ch_id}", json={"status": "disabled"})
+    after_disable = chat(args.gateway, ck_secret, "停用后调用", session_id="SESS-CH", model=ch_name)
+    body = after_disable.json().get("error", {})
+    listed = httpx.get(
+        f"{args.gateway}/v1/models", headers={"Authorization": f"Bearer {ck_secret}"}, timeout=30
+    ).json().get("data", [])
+    names = [item.get("id") for item in listed]
+    check(
+        before_disable.status_code == 200
+        and after_disable.status_code == 403
+        and body.get("code") == "model_not_allowed"
+        and "停用" in str(body.get("message") or ""),
+        "M8-6 停用模型后拒绝调用",
+        f"{before_disable.status_code}→{after_disable.status_code} {body.get('code')}",
+    )
+    check(ch_name not in names, "M8-6 停用模型不出现在 /v1/models", f"models={names}")
+    stop_rid = after_disable.headers.get("X-Request-Id")
+    stop_call = client.get(f"/api/admin/v1/calls/{stop_rid}").json() if stop_rid else {}
+    check(
+        str(stop_call.get("status")) == "model_not_allowed" and float(stop_call.get("cost") or 0) == 0,
+        "M8-6 停用模型不产生成本",
+        f"status={stop_call.get('status')} cost={stop_call.get('cost')}",
+    )
+
+    # ---------------------------------------------------------------- M1-2 已过期状态筛选（DEF-009）
+    expired_key = client.post(
+        "/api/admin/v1/keys",
+        json={
+            "member_id": member_id,
+            "purpose": "自测 · 过期筛选",
+            "allowed_models": ["gpt-4o-mini"],
+            "quota": {"unit": "token", "limit": 1000},
+            "expires_at": "2020-01-01",
+        },
+    )
+    expired_id = expired_key.json()["id"]
+    expired_items = client.get("/api/admin/v1/keys", params={"status": "expired"}).json()["items"]
+    active_items = client.get("/api/admin/v1/keys", params={"status": "active"}).json()["items"]
+    check(
+        any(item["id"] == expired_id for item in expired_items)
+        and not any(item["id"] == expired_id for item in active_items),
+        "M1-2 已过期状态可直接筛选",
+        f"expired={len(expired_items)} active={len(active_items)}",
+    )
+
     # ---------------------------------------------------------------- A-2 回收
     client.post(f"/api/admin/v1/keys/{key_id}/revoke", json={"reason": "自测回收"})
     r = chat(args.gateway, secret, "回收后调用", session_id="SESS-REVOKE")
@@ -332,6 +504,41 @@ def main() -> int:
     check(events["total"] > 0, "P7 告警中心", f"事件总数={events['total']}")
     banned_after = client.get("/api/admin/v1/sessions/bans").json()
     check(banned_after["active"] >= 0, "P7 封禁 Tab", f"封禁中={banned_after['active']}")
+
+    # ---------------------------------------------------------------- H-2 导出字段与精度（DEF-005）
+    csv_resp = client.get("/api/admin/v1/exports/calls.csv")
+    csv_text = csv_resp.content.decode("utf-8-sig")
+    parsed = list(csv.reader(io.StringIO(csv_text)))
+    header = parsed[0] if parsed else []
+    need_cols = {"人员", "部门", "事件编号", "DLP 结果", "成本（CNY）", "总 token", "价目版本", "HTTP 状态"}
+    cost_cell = ""
+    if len(parsed) > 1 and "成本（CNY）" in header:
+        cost_cell = parsed[1][header.index("成本（CNY）")]
+    check(
+        csv_resp.status_code == 200 and need_cols <= set(header) and re.fullmatch(r"\d+\.\d{4}", cost_cell or "") is not None,
+        "H-2 导出 CSV 字段与精度",
+        f"列数={len(header)} 成本={cost_cell}",
+    )
+
+    # ---------------------------------------------------------------- M4-6 站内通知（DEF-008）
+    def notified() -> bool:
+        data = client.get("/api/admin/v1/notifications", params={"page_size": 10}).json()
+        return data.get("unread", 0) > 0 and any(item.get("event_no") for item in data.get("items", []))
+
+    notes_ok = wait_until(notified, timeout=45)
+    notes = client.get("/api/admin/v1/notifications", params={"page_size": 10}).json()
+    check(
+        bool(notes_ok),
+        "M4-6 站内通知可查询",
+        f"未读={notes.get('unread')} 首条={notes['items'][0]['title'] if notes.get('items') else '-'}",
+    )
+    read_all = client.post("/api/admin/v1/notifications/read-all", json={})
+    after_read = client.get("/api/admin/v1/notifications").json()
+    check(
+        read_all.status_code == 200 and after_read.get("unread") == 0,
+        "M4-6 通知标记已读",
+        f"updated={read_all.json().get('updated')} unread={after_read.get('unread')}",
+    )
 
     # ---------------------------------------------------------------- 汇总
     passed = len([item for item in RESULTS if item[0]])

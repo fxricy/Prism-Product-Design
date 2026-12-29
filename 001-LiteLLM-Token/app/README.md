@@ -11,8 +11,8 @@
 | 模块 | 实现内容 |
 | --- | --- |
 | `gov-gateway`（数据面） | OpenAI 兼容代理（`/v1/chat/completions` 含流式、`/v1/embeddings`、`/v1/models`）；私钥鉴权（库内只存 SHA-256 + 末四位）；模型范围校验；黑白名单（黑优先，白名单跳过内容检测）；会话识别与封禁；入向/出向 DLP（规则引擎 + 行为引擎）；两级额度（私钥 → 部门）与 429 双码；RPM/TPM 限流；成本记账与复算；请求/调用记录 |
-| `gov-admin`（管理面） | 12 页控制台与配套 API（总览、私钥、额度、组织、内容规则、行为规则、告警中心、黑白名单、调用明细、操作记录、模型与价目、系统与通知）；SPA 静态托管；会话/Cookie 鉴权 + CSRF；操作记录 |
-| `gov-worker` | outbox 通知投递、封禁到期解除、保留期清理、行为基线重建、心跳 |
+| `gov-admin`（管理面） | 12 页控制台与配套 API（总览、私钥、额度、组织、内容规则、行为规则、告警中心、黑白名单、调用明细、操作记录、模型与价目、系统与通知）；导航按需求 8.3 分 6 组；顶栏站内通知（铃铛 + 未读面板）；SPA 静态托管；会话/Cookie 鉴权 + CSRF；操作记录 |
+| `gov-worker` | outbox 通知投递（站内通知落库，标题含事件号/动作/规则名）、封禁到期解除、保留期清理、行为基线重建、心跳 |
 | LiteLLM | `deploy/config/litellm.generated.yaml`（模型路由 + 主密钥 + 关闭企业版能力） |
 | 存储 | PostgreSQL 16（唯一事实源，29 张业务表 + `alembic_version`）；Redis（鉴权缓存、封禁标记、限流、行为窗口、pub/sub，均为易失状态） |
 | 部署 | `deploy/compose.yaml` 一键启动（postgres / redis / litellm / gov-admin / gov-gateway / gov-worker），`deploy/deploy.sh` 提供 install / upgrade / rollback / backup / restore / status / selfcheck / uninstall |
@@ -239,17 +239,18 @@ GOV_ADMIN_PASSWORD='Gov@Demo!2027x' python tests/e2e_chain.py \
 | 编号 | 项目 | 命令 / 方式 | 结果 |
 | --- | --- | --- | --- |
 | S-1 | 数据库迁移 | `python -m gov.bootstrap migrate` | PASS，29 张业务表 + `alembic_version` |
-| S-2 | 初始化与种子 | `python -m gov.bootstrap init --with-demo-data` | PASS，管理员/价目/词表/规则草稿/行为场景/通道/演示私钥 |
+| S-2 | 初始化与种子 | `python -m gov.bootstrap init --with-demo-data` | PASS，管理员/价目/词表/规则草稿/行为场景/通道（mock 模式启用）/演示私钥 |
 | S-3 | 内置自检 | `python -m gov.selfcheck` | **PASS**，14 项全通过（连接、迁移版本、表数、写测试、规则版本、词表、价目、通道、缓存 TTL、worker 心跳、LiteLLM 健康、规则包解析） |
-| S-4 | 核心链路端到端 | `python tests/e2e_chain.py` | **33/33 PASS**（明细见下表） |
-| S-5 | 控制台 12 页巡检 | Playwright（Chromium 1440×1000）逐页打开并截图 | 12 条路由全部渲染、无横向滚动、**0 console error、0 个 4xx/5xx**（登录后） |
-| S-6 | 健康检查 | `curl /readyz`（admin、gateway） | `{"status":"ready","checks":{"database":"ok","redis":"ok","litellm":"ok","rules":"ok"}}` |
+| S-4 | 核心链路端到端 | `python tests/e2e_chain.py` | **45 项 PASS**（首跑含首登改密）/ **44/44 PASS**（复跑） |
+| S-5 | 控制台 12 页巡检 | Playwright（Chromium 1440×1000）逐页打开并截图 | 12 条路由全部渲染、无页面横向滚动、**表格无内部溢出**（table.scrollWidth = 容器宽）、**0 console error、0 个 4xx/5xx** |
+| S-6 | 视觉与信息架构 | 同上，读取计算样式与 DOM | 辅助文字 `#6B726D`：页面底 **4.57:1**、卡片底 **4.94:1**（≥4.5:1）；导航 **6 组**（总览/私钥与额度/组织/行为防护/记录/配置）；顶栏通知铃铛 + 未读面板可用 |
+| S-7 | 健康检查 | `curl /readyz`（admin、gateway） | `{"status":"ready","checks":{"database":"ok","redis":"ok","litellm":"ok","rules":"ok"}}` |
 
-S-4 断言明细（全部 PASS）：管理员登录 / 私钥发放与绑定 / 接入指引（baseURL + cURL + Python + 双 429 码）/ 数据面正常调用 200 / 模型范围 `model_not_allowed` / 无效私钥 `invalid_key` / 规则导入并启用 / 入向阻断 `dlp_blocked` / 入向告警放行 / 出向阻断 / 出向告警 / 黑名单 `blocklisted` / 白名单 `skipped` 且仍记账 / 名单冲突黑优先 / 行为阈值 `behavior_blocked` / 联动封禁会话 / 封禁拦截 `session_banned` / 解封 / 解封后立即 200 / 事件回链调用 / 事件处置 / 调用回链事件 / 成本复算误差 0（抽样 20 条）/ 私钥配额 429 `quota_key` / 部门总额 429 `quota_dept` / 额度恢复后 200 / 回收后立即 401 / 操作记录 7/7 / 总览统计 / 防护状态 / 告警中心 / 封禁 Tab。
+S-4 断言明细（全部 PASS）：管理员登录（首跑含首登强制改密）/ 私钥发放与绑定 / 接入指引（baseURL + cURL + Python + 双 429 码）/ 数据面正常调用 200 / 模型范围 `model_not_allowed` / 无效私钥 `invalid_key` / 规则导入并启用 / 入向阻断 `dlp_blocked` / 入向告警放行 / 出向阻断 / 出向告警 / **规则试跑与网关均按 rule_id 归属关键词规则（R-902 告警不被 R-007 吞掉）** / 黑名单 `blocklisted` / 白名单 `skipped` 且仍记账 / 名单冲突黑优先 / **行为阈值边界：第 5 次才阻断（threshold=4）** / 联动封禁会话 / 封禁拦截 `session_banned` / 解封 / 解封后立即 200 / 事件回链调用 / 事件处置 / 调用回链事件 / 成本复算误差 0（抽样 20 条）/ 私钥配额 429 `quota_key` / 部门总额 429 `quota_dept` / 额度恢复后 200 / **自然耗尽 429 `quota_key`** / **跨月惰性重置后恢复 200** / **停用模型 403 `model_not_allowed` 且不产生成本** / **停用模型不出现在 `/v1/models`** / **已过期状态可直接筛选** / 回收后立即 401 / 操作记录 7/7 / 总览统计 / 防护状态 / 告警中心 / 封禁 Tab / **CSV 导出字段与 4 位小数成本** / **站内通知可查询与标记已读**。
 
-S-5 巡检行数（表格数据行）：总览 5、私钥 11、额度 15、组织 11、内容规则 7、行为规则 10、告警中心 20、黑白名单 13、调用明细 20、操作记录 20、模型与价目 1、系统与通知 8。
+S-5/S-6 巡检数据（2026-12-29 修复轮）：总览 5 行、私钥 15、额度 21、组织 6、内容规则 7、行为规则 7、告警中心 18、黑白名单 6、调用明细 20、操作记录 20、模型与价目 1、系统与通知 8；调用明细表宽 1138px = 容器 1138px（修复前 1196px）。
 
-复跑：`python -m gov.selfcheck` 会写出 `reports/selfcheck-<时间戳>.json`（已 gitignore）；`tests/e2e_chain.py` 每次会新建一个自测部门/人员/私钥并在结束时回收私钥，可重复执行。
+复跑：`python -m gov.selfcheck` 会写出 `reports/selfcheck-<时间戳>.json`（已 gitignore）；`tests/e2e_chain.py` 每次新建自测部门/人员/私钥，其中「跨月重置」用例需要 `GOV_DATABASE_URL` 可直连（用 asyncpg 把 `api_keys.period` 改到 `2000-01`），其余全走 HTTP；行为阈值用例需等待网关 30 秒场景缓存过期，整体约 3 分钟。
 
 ## 10. 12 页与控制台 API 对照
 
@@ -266,24 +267,53 @@ S-5 巡检行数（表格数据行）：总览 5、私钥 11、额度 15、组�
 | 调用明细 | `/calls` | `/calls`、`/calls/{request_id}` |
 | 操作记录 | `/audit` | `/audit-logs`、`/audit-logs/{id}` |
 | 模型与价目 | `/models` | `/channels`（凭据/测试）、`/prices/versions`、`/prices/items` |
-| 系统与通知 | `/settings` | `/settings`（含 `notify.*` 站内通知项）、`/system/selfcheck/last`、`/system/config/apply-from-file` |
+| 系统与通知（含顶栏通知） | `/settings` | `/settings`（含 `notify.*` 站内通知项）、`/notifications`、`/notifications/{id}/read`、`/notifications/read-all`、`/system/selfcheck/last`、`/system/config/apply-from-file` |
 
-导出统一走 `GET /api/admin/v1/exports/{calls|events|audit-logs}.csv`（当前实现不应用页面筛选条件，见第 11 节）。
+导出统一走 `GET /api/admin/v1/exports/{calls|events|audit-logs}.csv`；`calls` 导出为 24 列（含人员/部门/HTTP 状态/DLP 结果/命中规则/事件编号/价目版本），成本 4 位小数，状态为中文标签，与调用明细页字段一致（H-2）。
 
-数据面错误码：`invalid_key`(401)、`model_not_allowed` / `blocklisted` / `session_banned` / `dlp_blocked` / `behavior_blocked`(403)、`payload_too_large`(413)、`quota_key` / `quota_dept` / `rate_limited`(429)、`upstream_error`(502)、`internal_error`(500)；全部返回 OpenAI 风格 `{"error":{code,message,type,param,request_id,...}}` 并带 `X-Request-Id`。
+数据面错误码：`invalid_key`(401)、`model_not_allowed`（含模型停用）/ `blocklisted` / `session_banned` / `dlp_blocked` / `behavior_blocked`(403)、`payload_too_large`(413)、`quota_key` / `quota_dept` / `rate_limited`(429)、`upstream_error`(502)、`internal_error`(500)；全部返回 OpenAI 风格 `{"error":{code,message,type,param,request_id,...}}` 并带 `X-Request-Id`。私钥「额度耗尽」不再改写状态，统一由额度检查返回 429；`exhausted` 仅作为历史数据兼容标记（鉴权放行、额度检查拦截）。
 
 ## 11. 已知限制与偏差（相对架构 v0.1 / 需求 v1.2）
 
-1. **额度与封禁的即时性**：为满足「回收/解封立即生效」，鉴权缓存命中后仍直查 `api_keys.status/expires_at` 与 `members.status`，封禁判定直查 `session_bans`；架构原方案为纯缓存 + pub/sub 失效。代价是每请求多 2 次轻量查询，已在 ADR 记录范围内（口径与安全优先）。
+1. **额度与封禁的即时性**：为满足「回收/解封/停用立即生效」，鉴权缓存命中后仍直查 `api_keys.status/expires_at` 与 `members.status`，封禁判定直查 `session_bans`，通道状态与档位每请求直查 `channels`；架构原方案为纯缓存 + pub/sub 失效。代价是每请求多 2～3 次轻量索引查询。
 2. **流式响应**：出向 DLP 不逐块检测（架构允许「流式不做出向检测」），用量按上游 `usage` 或估算并标记 `estimated=true`；非流式路径完整检测。
 3. **`GOV_REDIS_MODE=memory`**：仅用于无 Redis 的沙箱验证，跨进程状态（worker 心跳、pub/sub 失效广播）不可见；生产/compose 必须使用真实 Redis。
 4. **上游凭据**：本沙箱无真实厂商 Key，全部验证走 `GOV_UPSTREAM_MODE=mock`（内置上游支持正常应答、`__echo__:` 与 `__echo_b64__:` 标记用于出向 DLP 测试）；真实转发路径代码已就绪但未用真实 Key 打通。
 5. **LiteLLM 镜像**：`compose.yaml` 使用 `ghcr.io/berriai/litellm:main-stable`，本沙箱未能拉取镜像，LiteLLM 容器未实际启动；网关对 LiteLLM 的访问在 mock 模式下由内置客户端替代。
-6. **接口细节**（不影响链路，已知待打磨）：`GET /keys` 未分页；私钥详情未含封禁信息；接入指引未列 `rate_limited`；`GET /events` 未支持按 `request_id` 过滤；`/exports/*.csv` 未应用筛选条件；`POST /channels/{id}/test` 实为全局健康检查；`/quota-denials.total_count` 为结果窗口计数。
+6. **接口细节**（不影响链路，已知待打磨）：`GET /keys` 未分页；私钥详情未含封禁信息；接入指引未列 `rate_limited`；`GET /events` 未支持按 `request_id` 过滤；`/exports/*.csv` 未应用页面筛选条件；`POST /channels/{id}/test` 实为全局健康检查；`/quota-denials.total_count` 为结果窗口计数。
 7. **本次未执行**：`docker compose up` 全链路（沙箱无 Docker 与镜像），`deploy.sh` 各子命令仅做静态审阅；上线前需在具备 Docker 的环境跑一遍 `./deploy.sh install` + `./deploy.sh selfcheck`。
+8. **通道骨架在 mock 模式默认启用**：架构 429 要求「3 条停用状态的通道骨架，待填 Key」；为实现无凭据可演示，`GOV_UPSTREAM_MODE=mock` 时首启把骨架置为启用并标注「mock 演示上游」，`litellm` 模式仍保持停用。属于为演示环境增加的限定行为。
+9. **行为阈值语义**：按需求 9.1 C-1「第 61 次起阻断」实现为「超过阈值才触发」（`value > threshold`），与 5.4「达阈值触发」的措辞存在一字差异，见第 12 节口径说明。
+10. **自测的环境依赖**：e2e 的跨月重置用例需能直连数据库改 `api_keys.period`；行为阈值用例需等待网关场景缓存 30 秒过期（脚本内置 32 秒等待）。
 
-## 12. 版本
+## 12. 本轮验收缺陷修复记录（对应验收报告 v0.1 / 缺陷清单 v0.1）
 
-- 文档：`001-LiteLLM-Token_README_v0.1`（随代码同仓维护）
-- 代码：`gov 0.1.0`（`pyproject.toml`），迁移 `fc36d1605d0f`
+| 缺陷 | 级别 | 处理 | 关键改动 |
+| --- | --- | --- | --- |
+| DEF-001 额度自然耗尽 401、跨月不重置 | P0 | **已修复** | `quota.consume()` 不再把私钥置 `exhausted`，超限统一由 `quota.check()` 返回 429 `quota_key`；`subjects._ensure_usable()` 放行历史 `exhausted` 状态；`_roll_period()` 跨月清零后恢复可用；控制台「私钥接入约定」文案改为 429 语义 |
+| DEF-002 多关键词规则共用自动机、归属错误 | P0 | **已修复** | `dlp/matcher._match_rule()` 按 `id(rule)` 过滤自动机命中（关键词与词表同规则）；`services_rules.test_run()` 复用同一匹配函数 |
+| DEF-003 停用模型仍可调用、`/v1/models` 回退 | P1 | **已修复** | 管线在转发前直查通道状态，非 `active` 返回 403 `model_not_allowed`（消息含「已停用」）且不产生成本；`/v1/models` 只列生效通道内的模型，无生效通道时返回空列表 |
+| DEF-004 调用明细表溢出、DLP 列被裁切 | P1 | **已修复** | 列宽重排（合计 1086px < 容器 1138px），DLP 列 168px 完整显示，超长仍带 `title` 与省略号 |
+| DEF-005 导出 CSV 字段/精度不一致 | P2（H-2 必过） | **已修复** | `calls` 导出扩为 24 列（人员/部门/上游模型/token 明细/估算标记/成本 4 位小数/价目版本/HTTP 状态/DLP 结果/命中规则/事件编号/耗时/重试/流式），表头改用页面同义中文，状态中文标签 |
+| DEF-006 导航 4 组 | P2 | **已修复** | 拆为 6 组：总览 / 私钥与额度 / 组织 / 行为防护 / 记录 / 配置，顺序按需求 8.3 |
+| DEF-007 告警列表只显示规则编码 | P2 | **已修复** | 事件「对象」副行改为「规则名（编码）」/「场景名（编码）」；行为事件补写 `scenario_code/scenario_name`，站内通知标题同样带名称 |
+| DEF-008 站内通知无界面入口 | P2 | **已修复** | 新增 `GET /notifications`（未读数 + 最近通知）、`POST /notifications/{id}/read`、`POST /notifications/read-all`；顶栏铃铛 + 未读面板，点击跳转告警中心按事件号筛选；worker 通知文案改为「事件号 · 动作 · 规则名（编码）」 |
+| DEF-009 已过期状态筛选为空 | P2 | **已修复** | `keys_list()` 先按 `expires_at` 批量刷新 `expired` 状态，再按状态过滤 |
+| DEF-010 第 60 次即阻断 vs「第 61 次起」 | P2 | **已修复（按 C-1）** | 行为引擎触发条件由 `value >= threshold` 改为 `value > threshold`，e2e 断言第 5 次（threshold=4）才阻断 |
+| DEF-011 辅助文字对比度不足 | P2（H-1 必过） | **已修复** | `--text-3` 由 `#8B918C` 调为 `#6B726D`（页面底 4.57:1、卡片底 4.94:1），`--side-dim` 同步调整，图表坐标轴文字一并替换 |
+
+**需求口径问题（不改代码，仅说明）**：DEF-010 属需求内部措辞冲突——9.1 C-1 写「第 61 次起阻断」（>`threshold`），5.4 写「达阈值触发」（`>= threshold`）。本轮按验收用例 C-1 对齐为 `>`；若产品确认按 5.4，则只需把 `src/gov/dlp/behavior.py` 的一处比较符改回 `>=` 并同步 C-1 用例。
+
+**保留的已知偏差**（非缺陷，沿用验收报告 6.3 与缺陷清单附录）：事件分钟级去重；流式出向不逐块检测；`memory` Redis 不跨进程；临期提醒在总览而非告警中心；界面未展示 30 日趋势（接口支持）；`POST /lists` 创建响应不含 `source_event_no`（列表查询返回）。
+
+## 13. 版本与变更记录
+
+- 文档：`001-LiteLLM-Token_README_v0.2`
+- 代码：`gov 0.1.0`（`pyproject.toml`），迁移 `fc36d1605d0f`（无表结构变更）
 - 依据：《架构说明 v0.1》《架构决策记录 v0.1》《需求清单 v1.2》《功能配置评审 v0.1》《原型 v1.2》《页面清单 v1.2》
+
+| 版本 | 日期 | 变更 |
+| --- | --- | --- |
+| v0.1 | 2026-12-29 | 首版：核心链路 + 12 页 + 部署件，e2e 33/33，selfcheck 14 项 |
+| v0.2 | 2026-12-29 | 按验收报告 v0.1 修复 11 项缺陷（DEF-001～011）：额度 429 与跨月重置、关键词规则归属、停用模型、调用表列宽与对比度、CSV 导出字段与精度、6 组导航、事件规则名、站内通知入口、过期筛选、阈值边界；e2e 扩至 45 项（33→45），新增导出与通知断言；selfcheck 与 12 页巡检（含溢出/对比度/导航/通知）复跑通过 |
+

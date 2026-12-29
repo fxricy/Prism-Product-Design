@@ -101,7 +101,7 @@
             <template #cell-subject_label="{ row }">
               <div class="cell-2">
                 <span class="ell" :title="row.subject_label">{{ row.subject_label || '—' }}</span>
-                <span class="s ell">{{ row.rule_code || row.scenario_code || label(SOURCE_LABEL, row.source) }}</span>
+                <span class="s ell" :title="ruleText(row)">{{ ruleText(row) }}</span>
               </div>
             </template>
             <template #cell-action="{ row }">
@@ -509,6 +509,14 @@ function sourceTone(source: string) {
   return 'plain'
 }
 
+// 列表副行展示「规则名（编码）」或「场景名（编码）」（DEF-007）
+function ruleText(row: any) {
+  const name = row.rule_name || row.scenario_name
+  const code = row.rule_code || row.scenario_code
+  if (name && code) return `${name}（${code}）`
+  return name || code || label(SOURCE_LABEL, row.source)
+}
+
 function subjectText(type: string | null | undefined) {
   if (!type) return '—'
   return SUBJECT_LABEL[type] || type
@@ -829,6 +837,8 @@ onMounted(() => {
   if (statusParam) filters.status = statusParam
   const reqParam = String(route.query.req || '')
   if (reqParam) reqFilter.value = reqParam
+  const qParam = String(route.query.q || '')
+  if (qParam) filters.q = qParam
   loadEvents()
   loadBans()
 })

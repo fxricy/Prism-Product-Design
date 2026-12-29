@@ -314,20 +314,13 @@ async def test_run(session: AsyncSession, text: str, direction: str = "in") -> d
     matched: list[dict[str, Any]] = []
     action = "pass"
     snippet = None
+    from gov.dlp.matcher import _match_rule
+
     for rule in compiled.rules:
         if not rule.applies_to(direction):
             continue
-        hit = None
-        if rule.regex_obj is not None:
-            found = rule.regex_obj.search(text)
-            if found:
-                hit = (found.start(), found.end(), found.group(0))
-        elif rule.keyword_ac is not None or rule.wordlist_ac is not None:
-            ac = rule.keyword_ac or rule.wordlist_ac
-            hits = ac.iter_matches(text) if ac else []
-            if hits:
-                start, end, (_rid, word) = hits[0]
-                hit = (start, end, word)
+        # 复用运行期匹配函数：共用自动机时按 rule_id 过滤，避免归属串到别的规则（DEF-002）
+        hit = _match_rule(rule, text, 0.1)
         if hit:
             matched.append({"code": rule.code, "name": rule.name, "action": rule.action, "severity": rule.severity, "hit": hit[2]})
             if snippet is None:

@@ -33,6 +33,35 @@
           <b>{{ currentTitle }}</b>
         </div>
         <div class="spacer"></div>
+        <div class="notify">
+          <button class="notify-btn" type="button" title="站内通知" @click="toggleNotify">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+              <path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
+              <path d="M13.7 21a2 2 0 0 1-3.4 0" />
+            </svg>
+            <span v-if="unread > 0" class="notify-badge">{{ unread > 99 ? '99+' : unread }}</span>
+          </button>
+          <div v-if="notifyOpen" class="notify-panel">
+            <div class="notify-head">
+              <b>站内通知</b>
+              <button v-if="unread > 0" class="link" type="button" @click="markAllRead">全部已读</button>
+            </div>
+            <div v-if="!notifications.length" class="notify-empty">暂无通知</div>
+            <button
+              v-for="item in notifications"
+              :key="item.id"
+              class="notify-item"
+              :class="{ on: !item.read_at }"
+              type="button"
+              @click="openNotify(item)"
+            >
+              <span class="t ell">{{ item.title }}</span>
+              <span class="s ell">{{ item.body || '—' }}</span>
+              <span class="d">{{ formatDateTime(item.created_at) }}</span>
+            </button>
+            <div class="notify-foot"><router-link class="link" to="/events">进入告警中心 →</router-link></div>
+          </div>
+        </div>
         <span class="env-pill" :class="{ prod: session.envLabel === 'prod' }">{{ session.envLabel }}</span>
         <div class="who">
           <span class="avatar">{{ (session.username || 'A').slice(0, 1).toUpperCase() }}</span>
@@ -84,6 +113,7 @@ import { useRoute, useRouter } from 'vue-router'
 import UiModal from './components/UiModal.vue'
 import UiToasts from './components/UiToasts.vue'
 import { api } from './api/client'
+import { formatDateTime } from './api/format'
 import { session, logout } from './composables/session'
 import { errorText, toast } from './composables/toast'
 
@@ -93,23 +123,28 @@ const pendingCount = ref(0)
 const showPassword = ref(false)
 const saving = ref(false)
 const pwd = reactive({ old: '', next: '', confirm: '' })
+const notifyOpen = ref(false)
+const unread = ref(0)
+const notifications = ref<any[]>([])
 
 const navGroups = [
   { label: '总览', items: [{ path: '/', title: '运营总览' }] },
-  { label: '身份与额度', items: [
+  { label: '私钥与额度', items: [
     { path: '/keys', title: '私钥管理' },
-    { path: '/quotas', title: '额度与限额' },
-    { path: '/org', title: '组织与人员' }
+    { path: '/quotas', title: '额度与限额' }
   ] },
-  { label: '防护策略', items: [
+  { label: '组织', items: [{ path: '/org', title: '组织与人员' }] },
+  { label: '行为防护', items: [
     { path: '/rules', title: '内容规则' },
     { path: '/behaviors', title: '行为规则' },
     { path: '/events', title: '告警中心' },
     { path: '/lists', title: '黑白名单' }
   ] },
-  { label: '记录与配置', items: [
+  { label: '记录', items: [
     { path: '/calls', title: '调用明细' },
-    { path: '/audit', title: '操作记录' },
+    { path: '/audit', title: '操作记录' }
+  ] },
+  { label: '配置', items: [
     { path: '/models', title: '模型与价目' },
     { path: '/settings', title: '系统与通知' }
   ] }
@@ -135,6 +170,44 @@ async function refreshBadge() {
   } catch {
     pendingCount.value = 0
   }
+}
+
+// 站内通知：顶栏铃铛 + 未读面板（DEF-008）
+async function refreshNotify() {
+  if (route.path === '/login') return
+  try {
+    const data = await api.get<any>('/notifications?page_size=8')
+    notifications.value = data.items || []
+    unread.value = data.unread || 0
+  } catch {
+    notifications.value = []
+    unread.value = 0
+  }
+}
+
+function toggleNotify() {
+  notifyOpen.value = !notifyOpen.value
+  if (notifyOpen.value) refreshNotify()
+}
+
+async function markAllRead() {
+  try {
+    await api.post('/notifications/read-all', {})
+    await refreshNotify()
+  } catch (error) {
+    toast.bad(errorText(error))
+  }
+}
+
+async function openNotify(item: any) {
+  try {
+    if (!item.read_at) await api.post(`/notifications/${item.id}/read`, {})
+  } catch {
+    /* 单条已读失败不阻断跳转 */
+  }
+  notifyOpen.value = false
+  await refreshNotify()
+  router.push(item.event_no ? { path: '/events', query: { q: item.event_no } } : '/events')
 }
 
 async function onLogout() {
@@ -168,7 +241,11 @@ async function changePassword() {
 let timer = 0
 onMounted(() => {
   refreshBadge()
-  timer = window.setInterval(refreshBadge, 60000)
+  refreshNotify()
+  timer = window.setInterval(() => {
+    refreshBadge()
+    refreshNotify()
+  }, 60000)
 })
 onUnmounted(() => window.clearInterval(timer))
 </script>

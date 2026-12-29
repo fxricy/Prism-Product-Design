@@ -1156,10 +1156,99 @@ async def export_csv(resource: str, session: AsyncSession = Depends(get_session)
         for row in rows:
             writer.writerow([csv_safe(value) for value in [row.event_no, iso(row.ts), row.source, row.action, row.severity, row.status, row.subject_type, row.subject_label, row.rule_code, row.scenario_code, row.request_id, row.session_id]])
     elif resource == "calls":
-        writer.writerow(["request_id", "ts", "key_alias", "model", "prompt_tokens", "completion_tokens", "cached_tokens", "cost", "estimated", "status", "dlp_action", "session_id"])
-        rows = (await session.execute(select(Call).order_by(Call.ts.desc()).limit(5000))).scalars().all()
-        for row in rows:
-            writer.writerow([csv_safe(value) for value in [row.request_id, iso(row.ts), row.key_alias, row.model, row.prompt_tokens, row.completion_tokens, row.cached_tokens, f"{float(row.cost):.6f}", row.estimated, row.status, row.dlp_action, row.session_id]])
+        # 字段、单位与精度对齐调用明细页/详情（H-2 / DEF-005）：成本 4 位小数，状态用中文标签
+        status_cn = {
+            "ok": "正常",
+            "model_not_allowed": "模型越权/停用",
+            "blocklisted": "黑名单",
+            "session_banned": "会话封禁",
+            "dlp_blocked": "内容阻断",
+            "behavior_blocked": "行为阻断",
+            "quota_key": "私钥额度",
+            "quota_dept": "部门额度",
+            "rate_limited": "限流",
+            "upstream_error": "上游异常",
+            "invalid_key": "私钥无效",
+            "internal_error": "内部异常",
+            "timeout": "超时",
+        }
+        writer.writerow(
+            [
+                "请求 ID",
+                "时间",
+                "人员",
+                "部门",
+                "私钥",
+                "模型",
+                "上游模型",
+                "输入 token",
+                "输出 token",
+                "缓存 token",
+                "总 token",
+                "用量是否估算",
+                "成本（CNY）",
+                "价目版本",
+                "状态",
+                "HTTP 状态",
+                "DLP 结果",
+                "命中规则",
+                "事件编号",
+                "会话 ID",
+                "耗时（ms）",
+                "上游耗时（ms）",
+                "重试次数",
+                "是否流式",
+            ]
+        )
+        rows = (
+            await session.execute(
+                select(Call, Member.name, Department.name, Event.event_no)
+                .outerjoin(Member, Member.id == Call.member_id)
+                .outerjoin(Department, Department.id == Call.dept_id)
+                .outerjoin(Event, Event.id == Call.event_id)
+                .order_by(Call.ts.desc())
+                .limit(5000)
+            )
+        ).all()
+        for row, member_name, dept_name, event_no in rows:
+            action = row.dlp_action or "pass"
+            if action == "skipped":
+                dlp_text = "skipped"
+            elif row.dlp_direction == "out":
+                dlp_text = f"in=pass;out={action}"
+            else:
+                dlp_text = f"in={action};out={'skipped_stream' if row.stream else 'pass'}"
+            writer.writerow(
+                [
+                    csv_safe(value)
+                    for value in [
+                        row.request_id,
+                        iso(row.ts),
+                        member_name or "",
+                        dept_name or "",
+                        row.key_alias or "",
+                        row.model or "",
+                        row.upstream_model or "",
+                        row.prompt_tokens,
+                        row.completion_tokens,
+                        row.cached_tokens,
+                        row.total_tokens,
+                        "是" if row.estimated else "否",
+                        f"{float(row.cost):.4f}",
+                        row.price_version_no,
+                        status_cn.get(row.status, row.status),
+                        row.http_status,
+                        dlp_text,
+                        ",".join(row.dlp_rules or []),
+                        event_no or "",
+                        row.session_id or "",
+                        row.latency_ms,
+                        row.upstream_latency_ms,
+                        row.retries,
+                        "是" if row.stream else "否",
+                    ]
+                ]
+            )
     elif resource == "audit-logs":
         writer.writerow(["id", "ts", "actor", "action_type", "object_type", "object_id", "summary", "result"])
         from gov.models import AuditLog

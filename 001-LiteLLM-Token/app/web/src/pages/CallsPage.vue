@@ -94,7 +94,7 @@
             <UiBadge :text="label(STATUS_LABEL, row.status)" :tone="callTone(row.status)" dot />
           </template>
           <template #cell-dlp="{ row }">
-            <span class="mono aux" :title="dlpText(row)">{{ dlpText(row) }}</span>
+            <span class="mono aux ell" :title="dlpText(row)">{{ dlpText(row) }}</span>
           </template>
         </UiTable>
       </div>
@@ -315,15 +315,15 @@ const statusOptions = [
 ]
 
 const columns = [
-  { key: 'ts', label: '时间', width: '104px' },
-  { key: 'request_id', label: '请求 ID', width: '156px' },
-  { key: 'member', label: '人员 / 部门', width: '120px' },
-  { key: 'key_alias', label: '私钥', width: '150px' },
-  { key: 'model', label: '模型', width: '116px' },
-  { key: 'total_tokens', label: 'token', width: '108px', align: 'right' as const },
-  { key: 'cost', label: '成本', width: '86px', align: 'right' as const },
-  { key: 'latency_ms', label: '耗时', width: '84px', align: 'right' as const },
-  { key: 'status', label: '状态', width: '104px' },
+  { key: 'ts', label: '时间', width: '92px' },
+  { key: 'request_id', label: '请求 ID', width: '142px' },
+  { key: 'member', label: '人员 / 部门', width: '108px' },
+  { key: 'key_alias', label: '私钥', width: '130px' },
+  { key: 'model', label: '模型', width: '96px' },
+  { key: 'total_tokens', label: 'token', width: '94px', align: 'right' as const },
+  { key: 'cost', label: '成本', width: '76px', align: 'right' as const },
+  { key: 'latency_ms', label: '耗时', width: '70px', align: 'right' as const },
+  { key: 'status', label: '状态', width: '110px' },
   { key: 'dlp', label: 'DLP 结果', width: '168px' }
 ]
 

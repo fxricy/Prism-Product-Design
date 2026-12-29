@@ -242,7 +242,11 @@ async def list_models(request: Request) -> Response:
         enabled = set(
             (await session.execute(select(Channel.public_name).where(Channel.status == "active"))).scalars().all()
         )
-        allowed = [model for model in principal.allowed_models if model in enabled] if enabled else principal.allowed_models
+        # 只列出生效通道内的模型；无生效通道时返回空列表，不回退到私钥允许列表（DEF-003）
+        if principal.allowed_models:
+            allowed = [model for model in principal.allowed_models if model in enabled]
+        else:
+            allowed = sorted(enabled)
         _ = principal
         return JSONResponse(
             {

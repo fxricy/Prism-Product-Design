@@ -40,12 +40,20 @@ async def handle_notify(session, payload: dict) -> None:
     ).scalars().first()
     if exists is not None:
         return
+    action_cn = {"block": "阻断", "alert": "告警"}.get(event.action, event.action)
+    if event.rule_code:
+        label = f"{event.rule_name or event.rule_code}（{event.rule_code}）"
+    elif event.scenario_code:
+        label = f"{event.scenario_name or event.scenario_code}（{event.scenario_code}）"
+    else:
+        label = {"rule": "内容规则", "behavior": "行为规则", "list": "黑白名单", "system": "系统"}.get(event.source, event.source)
+    severity_cn = {"high": "高", "medium": "中", "low": "低"}.get(event.severity, event.severity)
     session.add(
         Notification(
             event_id=event.id,
             channel="inapp",
-            title=f"{event.event_no} {event.action} · {event.rule_code or event.scenario_code or event.source}",
-            body=f"{event.subject_label} · {event.severity}",
+            title=f"{event.event_no} · {action_cn} · {label}",
+            body=f"{event.subject_label} · 级别 {severity_cn}",
             severity=event.severity,
             created_at=now(),
         )

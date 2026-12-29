@@ -27,6 +27,7 @@ from gov.models import (
     EventAction,
     ListEntry,
     Member,
+    Notification,
     SessionBan,
 )
 
@@ -874,3 +875,66 @@ async def meta_permissions(session: AsyncSession = Depends(get_session), admin=D
             "windows": ["10m", "15m", "30m", "60m", "day"],
         },
     }
+
+
+# ---------------------------------------------------------------- 站内通知（M4-6 / J-3）
+@router.get("/notifications")
+async def notifications_list(
+    unread: bool = False,
+    page_size: int = Query(20, ge=1, le=50),
+    session: AsyncSession = Depends(get_session),
+    admin=Depends(admin_auth.current_admin),
+):
+    """站内通知：默认最近 20 条 + 未读数；unread=true 只看未读。"""
+    query = (
+        select(Notification, Event.event_no, Event.request_id)
+        .outerjoin(Event, Event.id == Notification.event_id)
+        .where(Notification.channel == "inapp")
+        .order_by(Notification.created_at.desc())
+        .limit(page_size)
+    )
+    if unread:
+        query = query.where(Notification.read_at.is_(None))
+    rows = (await session.execute(query)).all()
+    unread_count = (
+        await session.execute(
+            select(func.count()).select_from(Notification).where(Notification.channel == "inapp", Notification.read_at.is_(None))
+        )
+    ).scalar_one()
+    return {
+        "unread": int(unread_count),
+        "items": [
+            {
+                "id": str(row.id),
+                "title": row.title,
+                "body": row.body,
+                "severity": row.severity,
+                "created_at": iso(row.created_at),
+                "read_at": iso(row.read_at),
+                "event_id": str(row.event_id) if row.event_id else None,
+                "event_no": event_no,
+                "request_id": request_id,
+            }
+            for row, event_no, request_id in rows
+        ],
+    }
+
+
+@router.post("/notifications/{notification_id}/read")
+async def notification_read(notification_id: str, session: AsyncSession = Depends(get_session), admin=Depends(admin_auth.current_admin)):
+    row = await session.get(Notification, notification_id)
+    if row is None:
+        raise NotFound("通知不存在")
+    if row.read_at is None:
+        row.read_at = now()
+    await session.commit()
+    return {"id": str(row.id), "read_at": iso(row.read_at)}
+
+
+@router.post("/notifications/read-all")
+async def notifications_read_all(session: AsyncSession = Depends(get_session), admin=Depends(admin_auth.current_admin)):
+    result = await session.execute(
+        text("UPDATE notifications SET read_at = now() WHERE channel = 'inapp' AND read_at IS NULL")
+    )
+    await session.commit()
+    return {"updated": int(result.rowcount or 0)}

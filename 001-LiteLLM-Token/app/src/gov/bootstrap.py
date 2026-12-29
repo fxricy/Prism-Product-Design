@@ -261,6 +261,8 @@ async def seed_channels() -> None:
             ("deepseek-chat", "deepseek", "deepseek/deepseek-chat", "standard"),
             ("qwen-plus", "aliyun", "dashscope/qwen-plus", "high"),
         ]
+        # mock 上游无需真实 Key，骨架直接置为启用以便内部演示；litellm 模式保持停用待填 Key
+        mock_mode = get_settings().upstream_mode == "mock"
         for public_name, vendor, upstream, tier in presets:
             session.add(
                 Channel(
@@ -270,13 +272,13 @@ async def seed_channels() -> None:
                     api_base=None,
                     timeout_s=60,
                     retries=1,
-                    status="disabled",
+                    status="active" if mock_mode else "disabled",
                     model_tier=tier,
-                    remark="首启骨架，填入上游 Key 后启用",
+                    remark="mock 演示上游（无需真实 Key）" if mock_mode else "首启骨架，填入上游 Key 后启用",
                 )
             )
         await session.commit()
-    print("模型通道骨架已创建（停用状态，待填 Key）")
+    print("模型通道骨架已创建（mock 模式为启用，其余为停用待填 Key）" if mock_mode else "模型通道骨架已创建（停用状态，待填 Key）")
 
 
 async def seed_demo_org() -> None:

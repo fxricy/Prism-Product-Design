@@ -128,7 +128,8 @@ class BehaviorEngine:
             if value is None:
                 continue
             threshold = float(scenario["threshold"])
-            if value < threshold:
+            # 阈值边界按需求 9.1 C-1「第 61 次起阻断」：超过阈值才触发（DEF-010）
+            if value <= threshold:
                 continue
             if not await self._window_reached(scenario, dim_value, window):
                 continue

@@ -120,7 +120,7 @@ async def consume(
     dept_delta = Decimal(tokens if dept.budget_unit == "token" else requests)
     api_key.quota_used = Decimal(api_key.quota_used) + key_delta
     dept.budget_used = Decimal(dept.budget_used) + dept_delta
-    if api_key.quota_limit and api_key.quota_used >= api_key.quota_limit:
-        api_key.status = "exhausted"
+    # 额度耗尽不改写私钥状态：超限统一由 check() 返回 429 quota_key，
+    # 跨月由 _roll_period() 惰性清零后恢复可用（DEF-001）。
     await session.flush()
     return float(api_key.quota_used), float(dept.budget_used)

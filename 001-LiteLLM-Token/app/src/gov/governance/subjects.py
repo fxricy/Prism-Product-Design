@@ -96,7 +96,7 @@ async def resolve_principal(session: AsyncSession, bearer: str | None) -> Princi
         principal.status = status_row[0]
         principal.expires_at = iso(status_row[1])
         principal.member_status = status_row[2]
-        if principal.status != "active" or principal.member_status != "active":
+        if principal.status not in ("active", "exhausted") or principal.member_status != "active":
             await invalidate_key_cache(key_hash)
         _ensure_usable(principal)
         return principal
@@ -147,7 +147,8 @@ async def resolve_principal(session: AsyncSession, bearer: str | None) -> Princi
 
 
 def _ensure_usable(principal: Principal) -> None:
-    if principal.status != "active":
+    # exhausted 为历史版本写入的额度耗尽标记：不阻断鉴权，交给 quota.check() 返回 429（DEF-001）
+    if principal.status not in ("active", "exhausted"):
         raise InvalidKey(f"私钥状态为 {principal.status}", key_alias=principal.key_alias)
     if principal.member_status != "active":
         raise InvalidKey("私钥所属人员已停用", key_alias=principal.key_alias)

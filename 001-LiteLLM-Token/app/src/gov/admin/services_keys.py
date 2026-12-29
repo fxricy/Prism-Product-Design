@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from gov.admin.audit import log_audit
@@ -131,6 +131,13 @@ def _parse_date(value: Any) -> datetime | None:
 
 
 async def keys_list(session: AsyncSession, filters: dict[str, Any]) -> list[dict[str, Any]]:
+    # 先按有效期刷新过期状态，再按状态过滤，保证 status=expired/active 直查结果准确（DEF-009）
+    await session.execute(
+        update(ApiKey)
+        .where(ApiKey.status == "active", ApiKey.expires_at.is_not(None), ApiKey.expires_at < now())
+        .values(status="expired")
+    )
+    await session.flush()
     query = select(ApiKey, Member, Department).join(Member, Member.id == ApiKey.member_id).join(
         Department, Department.id == ApiKey.dept_id
     )
